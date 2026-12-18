@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MoveCoach – free in-browser chess move analysis</title>
+  <meta name="description" content="Analyze your chess games with Stockfish running entirely in your browser. Plain-English explanations and a pattern report. Free and open source (GPL-3.0).">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#load">Skip to content</a>
+<header class="site-header">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 45 45" aria-hidden="true"><rect width="45" height="45" rx="9" fill="currentColor"/><path d="M12 33h21M15 33l2-12c-3-2-4-6-1-9 2-2 6-2 8 0l5 5-4 2 2 3-3 11" fill="none" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div>
+      <h1>MoveCoach</h1>
+      <p class="tagline">Find out where your games were won and lost. Analysis runs in your browser.</p>
+    </div>
+  </div>
+  <div class="header-actions">
+    <button id="sound-toggle" class="btn ghost" type="button" aria-pressed="true" aria-label="Sound effects on. Click to mute.">♪ Sound on</button>
+    <button id="theme-toggle" class="btn ghost" type="button" aria-label="Switch between light and dark theme">◐ Theme</button>
+  </div>
+</header>
+
+<main>
+  <section id="load" class="card" aria-labelledby="load-h">
+    <h2 id="load-h">1. Load games</h2>
+    <div class="tabs" role="tablist" aria-label="Game source">
+      <button role="tab" id="tab-chesscom" aria-controls="form-chesscom" aria-selected="true" class="tab active" type="button">Chess.com username</button>
+      <button role="tab" id="tab-pgn" aria-controls="form-pgn" aria-selected="false" class="tab" type="button">Paste PGN</button>
+    </div>
+
+    <form id="form-chesscom" class="form" role="tabpanel" aria-labelledby="tab-chesscom" novalidate>
+      <label>Username
+        <input id="username" name="username" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. magnuscarlsen" required>
+      </label>
+      <label>Month
+        <input id="month" name="month" type="month" required>
+      </label>
+      <label>Also include
+        <select id="extra-months">
+          <option value="0">only this month</option>
+          <option value="1">+ previous month</option>
+          <option value="2">+ previous 2 months</option>
+        </select>
+      </label>
+      <button class="btn primary" type="submit" id="fetch-btn">Fetch games</button>
+    </form>
+
+    <form id="form-pgn" class="form pgn" role="tabpanel" aria-labelledby="tab-pgn" hidden novalidate>
+      <label class="wide">PGN (one game, or many games one after another – from any site)
+        <textarea id="pgn-text" rows="7" spellcheck="false" placeholder="[Event &quot;…&quot;]&#10;1. e4 e5 2. Nf3 Nc6 …"></textarea>
+      </label>
+      <label>Your name in the PGN <span class="muted">(optional, for the report)</span>
+        <input id="focus-name" autocomplete="off" spellcheck="false" placeholder="as written in the White/Black tag">
+      </label>
+      <label>…or open a .pgn file
+        <input id="pgn-file" type="file" accept=".pgn,.txt,text/plain">
+      </label>
+      <div class="row">
+        <button class="btn primary" type="submit" id="pgn-btn">Load PGN</button>
+        <button class="btn" type="button" id="load-sample">Try sample games</button>
+      </div>
+    </form>
+
+    <p id="load-status" class="status" role="status" aria-live="polite"></p>
+    <p id="load-error" class="error" role="alert" hidden></p>
+  </section>
+
+  <section id="games" class="card" aria-labelledby="games-h" hidden>
+    <h2 id="games-h">2. Choose games and analyze</h2>
+    <div class="toolbar">
+      <label>Depth
+        <select id="preset"></select>
+      </label>
+      <button class="btn primary" id="analyze" type="button">Analyze selected</button>
+      <button class="btn danger" id="cancel" type="button" hidden>Cancel</button>
+      <span class="spacer"></span>
+      <button class="btn ghost small" id="select-all" type="button">Select all</button>
+      <button class="btn ghost small" id="select-none" type="button">Select none</button>
+      <button class="btn ghost small" id="clear-cache" type="button" title="Delete the analysis results saved in this browser">Clear saved results</button>
+    </div>
+    <p class="muted small" id="preset-help"></p>
+    <div id="progress-wrap" hidden>
+      <progress id="progress" max="100" value="0" aria-label="Analysis progress"></progress>
+      <p id="progress-text" class="status" role="status" aria-live="polite"></p>
+    </div>
+    <p id="games-warning" class="warning" hidden></p>
+    <ul id="game-list" class="game-list"></ul>
+  </section>
+
+  <section id="review" class="card" aria-labelledby="review-h" hidden>
+    <h2 id="review-h">3. Move analysis</h2>
+    <div class="review-head">
+      <div id="players" class="players"></div>
+      <div id="summary" class="summary"></div>
+    </div>
+    <div class="review-grid">
+      <div class="board-col">
+        <div class="board-wrap">
+          <div id="evalbar" class="evalbar" role="img" aria-label="Evaluation bar"><div class="evalbar-white"></div><span class="evalbar-label"></span></div>
+          <svg id="board" class="board" aria-label="Chess board"></svg>
+        </div>
+        <div class="controls" role="group" aria-label="Move navigation">
+          <button class="btn" id="nav-first" type="button" aria-label="First position">⏮</button>
+          <button class="btn" id="nav-prev" type="button" aria-label="Previous move">◀</button>
+          <button class="btn" id="nav-next" type="button" aria-label="Next move">▶</button>
+          <button class="btn" id="nav-last" type="button" aria-label="Last position">⏭</button>
+          <button class="btn ghost" id="flip" type="button" aria-label="Flip board">⇅ Flip</button>
+        </div>
+        <label class="check"><input type="checkbox" id="show-best" checked> Show the engine's best move as an arrow</label>
+        <p class="muted small">Tip: use the ← → arrow keys (Home / End too) to step through the game.</p>
+        <svg id="graph" class="graph" viewBox="0 0 600 70" preserveAspectRatio="none" role="img" aria-label="Evaluation graph. Click to jump to a move."></svg>
+      </div>
+      <div class="side-col">
+        <div id="explain" class="explain" aria-live="polite"></div>
+        <ol id="movelist" class="movelist" aria-label="Move list"></ol>
+        <p class="legend small muted" id="legend"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="report" class="card" aria-labelledby="report-h" hidden>
+    <h2 id="report-h">4. Pattern report</h2>
+    <div id="report-body"></div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <p><strong>Not affiliated with or endorsed by Chess.com. Uses Chess.com's public API and Stockfish.</strong></p>
+  <p>MoveCoach is free software, licensed under the <a href="LICENSE">GNU GPL v3.0</a>. Source code and license text are included with this site.</p>
+  <ul>
+    <li><a href="https://github.com/official-stockfish/Stockfish">Stockfish</a> © the Stockfish developers (see its <a href="https://github.com/official-stockfish/Stockfish/blob/master/AUTHORS">AUTHORS</a> file), GPL-3.0. Source: <a href="https://github.com/official-stockfish/Stockfish">github.com/official-stockfish/Stockfish</a>.</li>
+    <li>WebAssembly build: <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a> by Nathan Rugg and contributors, GPL-3.0 (lite, single-threaded build, version 19).</li>
+    <li><a href="https://github.com/jhlywa/chess.js">chess.js</a> © Jeff Hlywa, BSD-2-Clause.</li>
+    <li>Piece artwork: “Cburnett” set by <a href="https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces">Colin M.L. Burnett</a>, licensed <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a> / GPL (redistributed via the Lichess project).</li>
+  </ul>
+  <p class="muted">Analysis runs entirely on your device. Only your own analysis results and your sound on/off choice are kept in your browser's local storage; nothing is uploaded.</p>
+</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

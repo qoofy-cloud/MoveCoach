@@ -1,0 +1,9 @@
+Chess piece artwork: "Cburnett" set (wK, wQ, wR, wB, wN, wP, bK, bQ, bR, bB, bN, bP)
+Author: Colin M.L. Burnett (Wikimedia Commons user "Cburnett").
+Licenses (tri-licensed by the author): Creative Commons Attribution-ShareAlike 3.0 (CC BY-SA 3.0),
+GNU GPL v2 or later, and BSD. Redistributed here as published by the Lichess project
+(https://github.com/lichess-org/lila, public/piece/cburnett).
+Source: https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces
+CC BY-SA 3.0 text: https://creativecommons.org/licenses/by-sa/3.0/legalcode
+
+These SVG files are embedded as markup in js/pieces.js. They are unmodified apart from removing the outer <svg> element.

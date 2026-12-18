@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MoveCoach unit tests</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 1.5rem; max-width: 900px; }
+  .ok { color: #1a7f37; } .fail { color: #b3261e; font-weight: 600; }
+  li { margin: .2rem 0; } code { font-size: .8rem; word-break: break-all; }
+  #summary { font-size: 1.2rem; font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>MoveCoach unit tests</h1>
+<p id="summary">Running…</p>
+<ul id="out"></ul>
+<script type="module">
+  import { runAll } from './harness.js';
+  import './tests.js';
+  const out = document.getElementById('out');
+  const res = await runAll((r) => {
+    const li = document.createElement('li');
+    li.className = r.ok ? 'ok' : 'fail';
+    li.textContent = (r.ok ? '✓ ' : '✗ ') + r.name;
+    if (!r.ok) { const c = document.createElement('code'); c.textContent = ' — ' + r.error; li.append(c); }
+    out.append(li);
+  });
+  document.getElementById('summary').textContent = `${res.passed} passed, ${res.failed} failed`;
+  document.title = `tests: ${res.passed} passed, ${res.failed} failed`;
+  window.__testResults = res;
+</script>
+</body>
+</html>

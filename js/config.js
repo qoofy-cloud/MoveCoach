@@ -11,6 +11,7 @@ export const CONFIG = {
   // Example: 60% win chance before the move, 45% after -> loss of 15 points.
   //
   //   loss <= best         -> "best"        (engine's first choice, or equal within noise)
+  //   loss <= excellent    -> "excellent"
   //   loss <= good         -> "good"
   //   loss <= inaccuracy   -> "inaccuracy"
   //   loss <= mistake      -> "mistake"
@@ -19,10 +20,34 @@ export const CONFIG = {
   // Why win chance instead of raw centipawns? Losing 1 pawn when you are +8 hardly matters,
   // while losing 1 pawn from an equal position does. The sigmoid below captures that.
   classification: {
-    best: 1,
+    best: 0.2, // the engine's own move always counts as best
+    excellent: 2,
     good: 5,
     inaccuracy: 10,
     mistake: 20,
+  },
+
+  // Extra labels layered on top of the loss thresholds (all win-chance values are 0-100, mover's view).
+  special: {
+    // Brilliant: a (near-)best move that newly offers at least this much material.
+    brilliant: { maxLoss: 2, minSacrifice: 2, minWinAfter: 45, maxWinBefore: 97 },
+    // Great: the best move, where the second-best move is at least `minGap` points worse.
+    great: { minGap: 20, minWinBefore: 10, maxWinBefore: 97, minWinAfter: 35 },
+    // Miss: the opponent just erred, giving a winning chance, and this move let it go.
+    miss: { minWinBefore: 65, maxWinAfter: 65 },
+  },
+
+  // Estimated game rating: straight lines between [accuracy, rating] points. A rough heuristic.
+  rating: {
+    points: [[30, 100], [50, 400], [60, 700], [70, 1000], [75, 1200], [80, 1450], [85, 1750], [90, 2100], [94, 2400], [97, 2650], [100, 2900]],
+    minMoves: 10,
+    // When the player's real rating is known, the estimate starts there and moves by perPoint for
+    // each accuracy point above or below what is typical: typicalBase + rating / typicalPer.
+    typicalBase: 65,
+    typicalPer: 100,
+    perPoint: 15,
+    maxShift: 400,
+    roundTo: 50,
   },
 
   // Win chance (%) = 50 + 50 * (2 / (1 + exp(-k * cp)) - 1), cp clamped to +/- clampCp.
@@ -120,15 +145,16 @@ export const CONFIG = {
     maxExtraMonths: 2,
   },
   analysis: {
-    maxGamesPerRun: 25,
+    maxGamesPerRun: 100,
     maxPlies: 400,
   },
   cache: {
     keyPrefix: 'movecoach:v1:',
-    maxEntries: 40,
+    maxEntries: 100,
     // bump when classification/explanation logic changes so stale results are ignored
-    logicVersion: 1,
+    logicVersion: 3,
   },
 };
 
-export const CATEGORIES = ['best', 'good', 'inaccuracy', 'mistake', 'blunder'];
+// Ordered from best to worst (atLeast() relies on this order).
+export const CATEGORIES = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];

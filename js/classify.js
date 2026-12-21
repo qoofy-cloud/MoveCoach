@@ -48,6 +48,7 @@ export function classifyLoss(loss, cfg = CONFIG) {
   const t = cfg.classification;
   if (!Number.isFinite(loss) || loss < 0) throw new RangeError('loss must be a non-negative number');
   if (loss <= t.best) return 'best';
+  if (loss <= t.excellent) return 'excellent';
   if (loss <= t.good) return 'good';
   if (loss <= t.inaccuracy) return 'inaccuracy';
   if (loss <= t.mistake) return 'mistake';
@@ -61,10 +62,13 @@ export function moveAccuracy(loss, cfg = CONFIG) {
   return Math.max(0, Math.min(100, v));
 }
 
-/** Average accuracy of a list of move records ({accuracy}). Returns null for an empty list. */
+/** Game accuracy of a list of move records ({accuracy}). Returns null for an empty list. */
 export function sideAccuracy(moves) {
   if (!moves.length) return null;
-  return moves.reduce((s, m) => s + m.accuracy, 0) / moves.length;
+  const mean = moves.reduce((s, m) => s + m.accuracy, 0) / moves.length;
+  // the harmonic mean punishes individual bad moves; blending the two is stricter than a plain average
+  const harmonic = moves.length / moves.reduce((s, m) => s + 1 / Math.max(1, m.accuracy), 0);
+  return (mean + harmonic) / 2;
 }
 
 /** True if category `a` is at least as bad as `b`. */
@@ -86,10 +90,14 @@ export function formatScore(score, color = 'w') {
 }
 
 export const CATEGORY_LABELS = {
-  best: 'Best',
+  brilliant: 'Brilliant',
+  great: 'Great Move',
+  best: 'Best Move',
+  excellent: 'Excellent',
   good: 'Good',
+  book: 'Book Move',
   inaccuracy: 'Inaccuracy',
   mistake: 'Mistake',
+  miss: 'Miss',
   blunder: 'Blunder',
 };
-export const CATEGORY_SYMBOLS = { best: '★', good: '✓', inaccuracy: '?!', mistake: '?', blunder: '??' };

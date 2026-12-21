@@ -12,7 +12,7 @@ export class CancelledError extends Error {
 }
 
 /** Parse one UCI "info" line. Returns null for lines that carry no usable score (or bound scores). */
-export function parseInfoLine(line) {
+export function parseInfoLine(line, pvNumber = 1) {
   if (typeof line !== 'string' || !line.startsWith('info ')) return null;
   if (!/\bscore\b/.test(line) || /\b(lowerbound|upperbound)\b/.test(line)) return null;
   const depth = /\bdepth (\d+)/.exec(line);
@@ -22,7 +22,7 @@ export function parseInfoLine(line) {
   const pvIdx = line.indexOf(' pv ');
   const pv = pvIdx >= 0 ? line.slice(pvIdx + 4).trim().split(/\s+/).filter(Boolean) : [];
   const multipv = /\bmultipv (\d+)/.exec(line);
-  if (multipv && multipv[1] !== '1') return null;
+  if ((multipv ? Number(multipv[1]) : 1) !== pvNumber) return null;
   return {
     depth: Number(depth[1]),
     score: cp ? { cp: Number(cp[1]) } : { mate: Number(mate[1]) },
@@ -41,6 +41,9 @@ export class Engine {
   constructor(opts = {}) {
     this.workerUrl = opts.workerUrl ?? CONFIG.engine.workerUrl;
     this.hashMb = opts.hashMb ?? CONFIG.engine.hashMb;
+    // Searching from an empty hash makes results independent of scheduling (needed when several
+    // engines share the work). A lone engine can reuse its hash, which is faster.
+    this.cleanStart = opts.cleanStart ?? true;
     this.WorkerImpl = opts.WorkerImpl ?? globalThis.Worker;
     this.worker = null;
     this.ready = null;
@@ -121,14 +124,25 @@ export class Engine {
    * Search `fen`. Resolves with { score (side-to-move POV), bestmove, pv, depth, nodes }.
    * `movetimeMs` is a hard safety cap per position.
    */
-  async analyze(fen, { depth, movetimeMs }) {
+  async analyze(fen, { depth, movetimeMs, multipv = 1 }) {
     await this.init();
+    // Start every search from a clean slate (empty hash). Otherwise the answer for a position would
+    // depend on what the same engine searched before, so results would change with scheduling.
+    if (this.cleanStart) {
+      const ready = this._waitFor((l) => l === 'readyok', CONFIG.engine.initTimeoutMs, 'isready');
+      this._send('ucinewgame');
+      this._send('isready');
+      await ready;
+    }
     let last = null;
+    let second = null;
     const done = new Promise((resolve, reject) => {
       this.pending = { reject };
       this.handler = (line) => {
         const info = parseInfoLine(line);
         if (info && (!last || info.depth >= last.depth)) last = info;
+        const alt = multipv > 1 ? parseInfoLine(line, 2) : null;
+        if (alt && (!second || alt.depth >= second.depth)) second = alt;
         if (line.startsWith('bestmove')) {
           this.handler = null;
           this.pending = null;
@@ -136,11 +150,12 @@ export class Engine {
         }
       };
     });
+    this._send(`setoption name MultiPV value ${multipv}`);
     this._send(`position fen ${fen}`);
     this._send(`go depth ${depth} movetime ${movetimeMs}`);
     const bestmove = await done;
     if (!last) throw new Error('The engine returned no evaluation for this position.');
-    return { score: last.score, bestmove: bestmove ?? last.pv[0] ?? null, pv: last.pv, depth: last.depth, nodes: last.nodes };
+    return { score: last.score, bestmove: bestmove ?? last.pv[0] ?? null, pv: last.pv, depth: last.depth, nodes: last.nodes, second };
   }
 
   /** Abort the current search (rejects the pending promise) and stop the worker. */
@@ -160,5 +175,57 @@ export class Engine {
     }
     this.worker = null;
     this.ready = null;
+  }
+}
+
+/**
+ * Several independent engines working side by side. Positions of a game do not depend on each
+ * other, so searching them in parallel is a near-linear speed-up (one engine per spare CPU core).
+ * Same interface as Engine (analyze / cancel / terminate), plus `size`.
+ */
+export class EnginePool {
+  constructor(size = 1, opts = {}) {
+    this.size = Math.max(1, size | 0);
+    // memory per engine: keep the hash small when several run at once
+    const hashMb = opts.hashMb ?? (this.size > 1 ? 16 : CONFIG.engine.hashMb);
+    this.engines = Array.from({ length: this.size }, () => new Engine({ cleanStart: this.size > 1, ...opts, hashMb }));
+    this.free = [...this.engines];
+    this.waiters = [];
+  }
+
+  /** A sensible pool size for this device: spare cores, at most 4. */
+  static defaultSize() {
+    const cores = globalThis.navigator?.hardwareConcurrency ?? 2;
+    return Math.max(1, Math.min(4, cores - 1));
+  }
+
+  _take() {
+    if (this.free.length) return Promise.resolve(this.free.pop());
+    return new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
+  }
+
+  _give(engine) {
+    const w = this.waiters.shift();
+    if (w) w.resolve(engine);
+    else this.free.push(engine);
+  }
+
+  async analyze(fen, preset) {
+    const engine = await this._take();
+    try {
+      return await engine.analyze(fen, preset);
+    } finally {
+      this._give(engine);
+    }
+  }
+
+  cancel() {
+    const waiting = this.waiters.splice(0);
+    for (const e of this.engines) e.cancel();
+    for (const w of waiting) w.reject(new CancelledError());
+  }
+
+  terminate() {
+    for (const e of this.engines) e.terminate();
   }
 }

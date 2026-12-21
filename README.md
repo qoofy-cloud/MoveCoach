@@ -8,11 +8,12 @@ A free, static website that analyzes your chess games with **Stockfish running i
 
 - **Load games** from a Chess.com username + month (official Published-Data API) or by pasting / opening a **PGN from any site**.
 - **Analyze** each move with Stockfish 19 (lite, single-threaded WASM) in a Web Worker. Choose Fast / Normal / Deep, watch the progress bar, cancel at any time.
-- **Classify** every move (best / good / inaccuracy / mistake / blunder) and compute an accuracy % for each side.
+- **Classify** every move (brilliant / great / best / excellent / good / book / inaccuracy / mistake / miss / blunder), show the counts for each side, and compute an accuracy % and an estimated game rating.
 - **Explain** mistakes with rule-based templates (hanging piece, missed capture, missed mate, fork/check, material lost to a short tactic, throwing away a winning position). If no rule matches, it only says what the engine found and does not guess why.
 - **Pattern report** over several games: accuracy by phase, mistakes under time pressure (from `[%clk]` data), most common mistake types, White vs Black, and the three most useful things to work on, each with its evidence.
-- SVG board, evaluation bar, evaluation graph, colored move list, keyboard navigation (← → Home End), light and dark themes, mobile layout.
-- Optional, quiet sound effects (a soft wooden tap for moves, a slightly fuller one for captures, a faint tone for check, a gentle chime when analysis finishes). They are synthesized in the browser, only play when you step forward one move, and can be muted with the "Sound" button in the header (the choice is remembered).
+- **Faster analysis**: one engine per spare CPU core (up to 4) searches different positions of a game at the same time. Every search starts from an empty hash, so results do not depend on which engine got which position.
+- **Share links**: "Copy link" packs the game and the current move into the part of the address after `#` (compressed, about 500 characters). Browsers never send that part to a server, so nothing is uploaded; whoever opens the link analyzes the game on their own device.- SVG board, evaluation bar, evaluation graph, colored move list, keyboard navigation (← → Home End), light or dark colours to match your device, mobile layout.
+- Optional, quiet sound effects (a soft wooden tap for moves, a slightly fuller one for captures, a faint tone for check, a gentle chime when analysis finishes). They are synthesized in the browser, and only play when you step forward one move or an analysis finishes.
 
 | | |
 |---|---|
@@ -60,11 +61,19 @@ Because the license is GPL-3.0, keep `LICENSE` and the footer attributions with 
 
   | Category | Win-chance points lost |
   |---|---|
-  | Best | ≤ 1 (or the engine's first choice) |
+  | Best | ≤ 0.2 (the engine's first choice) |
+  | Excellent | ≤ 2 |
   | Good | ≤ 5 |
   | Inaccuracy | ≤ 10 |
   | Mistake | ≤ 20 |
   | Blunder | > 20 |
+
+- Extra labels (MoveCoach's own approximations; Chess.com's exact method is not public):
+  - **Brilliant**: a move losing at most 2 points that newly offers at least 2 pawns' worth of material.
+  - **Great**: the engine's best move where the second-best is at least 20 points worse (checked with an extra two-line search).
+  - **Book**: the game is still following a small built-in list of main opening lines (`js/book.js`).
+  - **Miss**: right after the opponent's mistake or blunder, a 65%+ position was let slip below 65%.
+- **Game rating** starts from the player's rating in the PGN and shifts with that game's accuracy; without a rating it uses a rough curve (`CONFIG.rating`). Accuracy blends the plain and harmonic means of per-move accuracy. Neither is Chess.com's formula, which is not published.
 
 - Accuracy per move = `103.1668·exp(−0.04354·loss) − 3.1669` clamped to 0-100; a side's accuracy is the plain average. (Same published fits as Lichess; MoveCoach's numbers are *not* the same as any other site's.)
 - Phases: opening = first 10 moves; endgame = ≤ 20 points of non-pawn material left on the board; everything else is middlegame.
@@ -76,7 +85,7 @@ Because the license is GPL-3.0, keep `LICENSE` and the footer attributions with 
 ## Data, privacy and API use
 
 - Chess.com data comes only from the documented endpoint `https://api.chess.com/pub/player/{username}/games/{YYYY}/{MM}`, requested sequentially with a short pause, with a retry on rate limiting (HTTP 429). Unknown users, months without games, rate limits and network problems each show a clear message.
-- Your browser's localStorage holds **your own analysis results** (so re-opening the same games is instant; "Clear saved results" deletes them) and one tiny flag for whether sound is on or off. Theme choice is not stored. Nothing is sent anywhere except the Chess.com API request.
+- Your browser's localStorage holds **your own analysis results** (so re-opening the same games is instant; "Clear saved results" deletes them). Nothing is sent anywhere except the Chess.com API request.
 
 ## Project layout
 
@@ -92,6 +101,7 @@ js/analyzer.js   runs the engine over a game, builds results
 js/report.js     multi-game pattern report
 js/board.js      SVG board;  js/pieces.js piece artwork
 js/sound.js      quiet synthesized sound effects (Web Audio, no audio files)
+js/share.js      share-link encoding / decoding
 js/cache.js      localStorage cache;  js/app.js UI
 vendor/          Stockfish.js (lite, single) + chess.js
 tests/           unit tests;  docs/ screenshots (+ capture.ps1 helper)

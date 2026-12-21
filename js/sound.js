@@ -4,7 +4,6 @@
 // Browsers only allow audio after a user gesture, so the AudioContext is created
 // lazily on the first sound, which always follows a click or key press.
 
-const PREF_KEY = 'movecoach.sound';
 const MASTER_GAIN = 0.65; // overall loudness; individual sounds are quieter still
 const MIN_GAP_MS = 45; // ignore sounds closer together than this (held arrow keys)
 
@@ -12,28 +11,6 @@ let ctx = null;
 let master = null;
 let noiseBuf = null;
 let lastPlay = 0;
-
-function readPref() {
-  try {
-    return localStorage.getItem(PREF_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-let enabled = readPref();
-
-export function isSoundEnabled() {
-  return enabled;
-}
-
-export function setSoundEnabled(on) {
-  enabled = !!on;
-  try {
-    localStorage.setItem(PREF_KEY, enabled ? 'on' : 'off');
-  } catch {
-    /* storage unavailable: preference just lasts for this visit */
-  }
-}
 
 function ensureContext() {
   if (ctx) {
@@ -144,7 +121,6 @@ const SOUNDS = {
 };
 
 export function play(name) {
-  if (!enabled) return;
   const now = performance.now();
   if (now - lastPlay < MIN_GAP_MS) return;
   const fn = SOUNDS[name];

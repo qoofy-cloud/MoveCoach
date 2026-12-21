@@ -1,7 +1,7 @@
 // SVG board renderer (own code). Piece artwork: see pieces.js for the license.
 
 import { PIECE_SVG } from './pieces.js';
-import { CATEGORY_SYMBOLS } from './classify.js';
+import { drawBadge } from './badges.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const S = 100; // square size in SVG units
@@ -97,9 +97,8 @@ export function renderBoard(svg, fen, opts = {}) {
 
   if (opts.mark) {
     const { x, y } = sqXY(opts.mark.sq, flipped);
-    const g = el('g', { class: `badge cat-${opts.mark.cat}` }, svg);
-    el('circle', { cx: x + S - 16, cy: y + 16, r: 15 }, g);
-    const t = el('text', { x: x + S - 16, y: y + 16, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
-    t.textContent = CATEGORY_SYMBOLS[opts.mark.cat] ?? '';
+    // 34-unit badge in the square's top-right corner
+    const g = el('g', { class: 'badge', transform: `translate(${x + S - 34} ${y}) scale(1.7)` }, svg);
+    drawBadge(g, opts.mark.cat);
   }
 }

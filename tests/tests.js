@@ -15,6 +15,10 @@ import { buildReport, pickFocus } from '../js/report.js';
 import { resultCache } from '../js/cache.js';
 import { SAMPLE_PGN } from '../js/sample.js';
 import { soundForSan } from '../js/sound.js';
+import { sacrificeValue, isBrilliant, isGreat, isGreatCandidate, isMiss, estimateRating } from '../js/special.js';
+import { isBookPosition } from '../js/book.js';
+import { gameToPgn, encodeShare, decodeShare, shareCodeFromHash } from '../js/share.js';
+import { EnginePool } from '../js/engine.js';
 
 // ------------------------------------------------------------------ classification
 test('winChance: 50% at 0 cp, symmetric, monotonic, mate near 100', () => {
@@ -29,7 +33,8 @@ test('classifyLoss: threshold boundaries from config', () => {
   const t = CONFIG.classification;
   assert.equal(classifyLoss(0), 'best');
   assert.equal(classifyLoss(t.best), 'best');
-  assert.equal(classifyLoss(t.best + 0.01), 'good');
+  assert.equal(classifyLoss(t.best + 0.01), 'excellent');
+  assert.equal(classifyLoss(t.excellent + 0.01), 'good');
   assert.equal(classifyLoss(t.good), 'good');
   assert.equal(classifyLoss(t.good + 0.01), 'inaccuracy');
   assert.equal(classifyLoss(t.inaccuracy), 'inaccuracy');
@@ -66,7 +71,8 @@ test('moveAccuracy: 100 at no loss, decreasing, clamped 0..100', () => {
   assert.ok(moveAccuracy(10) < moveAccuracy(5));
   assert.equal(moveAccuracy(100), 0);
   assert.equal(sideAccuracy([]), null);
-  assert.near(sideAccuracy([{ accuracy: 80 }, { accuracy: 100 }]), 90);
+  // plain mean 90, harmonic mean 88.89, blended
+  assert.near(sideAccuracy([{ accuracy: 80 }, { accuracy: 100 }]), (90 + 2 / (1 / 80 + 1 / 100)) / 2);
 });
 
 test('engineScoreToWhite / formatScore', () => {
@@ -384,11 +390,11 @@ test('buildResult / analyzeGame with a fake engine', async () => {
   assert.equal(progress.at(-1), 34);
   assert.equal(calls.length, 33); // final checkmate position is not sent to the engine
   assert.ok(res.accuracy.w != null && res.accuracy.b != null);
-  assert.equal(res.counts.w.best + res.counts.w.good + res.counts.w.inaccuracy + res.counts.w.mistake + res.counts.w.blunder, 17);
+  assert.equal(Object.values(res.counts.w).reduce((s, n) => s + n, 0), 17);
   assert.equal(res.meta.targetDepth, CONFIG.depthPresets.fast.depth);
   assert.equal(res.winChances.length, 34);
   // Final move delivered mate: engine eval before was 0, after is mate for White -> no loss
-  assert.equal(res.moves.at(-1).cat, 'best');
+  assert.ok(['best', 'brilliant'].includes(res.moves.at(-1).cat), res.moves.at(-1).cat);
 });
 
 test('analyzeGame: cancellation and invalid game', async () => {
@@ -524,4 +530,114 @@ test('soundForSan: picks the right cue and tolerates missing input', () => {
   assert.equal(soundForSan('O-O'), 'castle');
   assert.equal(soundForSan('O-O-O+'), 'check');
   assert.equal(soundForSan(undefined), 'move');
+});
+
+// ------------------------------------------------------------------ special labels and rating
+test('brilliant: the Opera game queen sacrifice counts, a quiet move does not', () => {
+  const g = parsePgn(SAMPLE_PGN).games[0];
+  const qb8 = g.moves.find((m) => m.san === 'Qb8+');
+  assert.ok(sacrificeValue(qb8) >= 5);
+  const mate = { mate: 2, side: 'w' };
+  assert.ok(isBrilliant({ move: qb8, loss: 0, evalBefore: mate, evalAfter: { mate: 1, side: 'w' } }));
+  assert.equal(sacrificeValue(g.moves[0]), 0);
+  assert.ok(!isBrilliant({ move: g.moves[0], loss: 0, evalBefore: { cp: 20 }, evalAfter: { cp: 20 } }));
+});
+
+test('great: needs a clear gap; recaptures are not candidates', () => {
+  const g = parsePgn('1. e4 d5 2. exd5 Qxd5 *').games[0];
+  const eq = { cp: 0 };
+  assert.ok(isGreat({ move: g.moves[0], gap: 30, evalAfter: eq }));
+  assert.ok(!isGreat({ move: g.moves[0], gap: 5, evalAfter: eq }));
+  assert.ok(!isGreatCandidate({ move: g.moves[3], prevMove: g.moves[2], evalBefore: eq }));
+});
+
+test('miss: only right after an opponent error, when the winning chance is let go', () => {
+  const base = { color: 'w', loss: 30, prevCat: 'blunder', evalBefore: { cp: 500 }, evalAfter: { cp: 0 } };
+  assert.ok(isMiss(base));
+  assert.ok(!isMiss({ ...base, prevCat: 'best' }));
+  assert.ok(!isMiss({ ...base, evalBefore: { cp: 0 } }));
+  assert.ok(!isMiss({ ...base, loss: 5 }));
+});
+test('book: main lines are recognised, odd moves are not', () => {
+  assert.ok(isBookPosition(parsePgn('1. e4 c5 *').games[0].moves[1].fenAfter));
+  assert.ok(!isBookPosition(parsePgn('1. h4 a5 *').games[0].moves[1].fenAfter));
+});
+
+test('estimateRating: rises with accuracy, null for very short games', () => {
+  assert.equal(estimateRating(90, 5), null);
+  assert.equal(estimateRating(null, 30), null);
+  assert.ok(estimateRating(95, 30) > estimateRating(75, 30));
+  assert.equal(estimateRating(100, 30), 2900);
+  assert.equal(estimateRating(0, 30), 100);
+  // a known player rating anchors the estimate
+  assert.equal(estimateRating(77, 30, '1200'), 1200);
+  assert.ok(estimateRating(90, 30, '1200') > 1200 && estimateRating(90, 30, '1200') <= 1600);
+});
+// ------------------------------------------------------------------ share links
+test('share: a game survives PGN -> link -> PGN unchanged', async () => {
+  const g = parsePgn(SAMPLE_PGN).games[0];
+  const pgn = gameToPgn(g);
+  const again = parsePgn(pgn).games[0];
+  assert.ok(again.valid);
+  assert.deepEqual(again.moves.map((m) => m.san), g.moves.map((m) => m.san));
+  assert.equal(again.white, g.white);
+  const code = await encodeShare({ pgn, ply: 7, preset: 'fast', me: 'Morphy, Paul' });
+  assert.match(code, /^[zr][A-Za-z0-9_-]+$/);
+  assert.ok(code.length < 1500, `link too long: ${code.length}`);
+  const data = await decodeShare(code);
+  assert.equal(data.pgn, pgn);
+  assert.equal(data.ply, 7);
+  assert.equal(data.preset, 'fast');
+  assert.equal(data.me, 'Morphy, Paul');
+});
+
+test('share: games that start from a custom position or with Black to move', async () => {
+  const g = parsePgn('[SetUp "1"]\n[FEN "7k/8/6K1/8/8/8/8/R7 b - - 0 40"]\n\n40... Kg8 41. Ra8# 1-0').games[0];
+  assert.ok(g.valid);
+  const again = parsePgn(gameToPgn(g)).games[0];
+  assert.ok(again.valid);
+  assert.deepEqual(again.moves.map((m) => m.san), ['Kg8', 'Ra8#']);
+});
+
+test('share: damaged, wrong-shaped and oversized links are rejected, not crashed on', async () => {
+  assert.equal(await decodeShare(''), null);
+  assert.equal(await decodeShare('z'), null);
+  assert.equal(await decodeShare('zNOT*BASE64'), null);
+  assert.equal(await decodeShare('zAAAA'), null);
+  assert.equal(await decodeShare('xabc'), null);
+  const code = await encodeShare({ pgn: '1. e4 *', ply: 1, preset: 'fast', me: '' });
+  assert.equal(await decodeShare(code.slice(0, -6)), null);
+  // valid link, wrong shape (no pgn)
+  const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, ply: 1 }));
+  const raw = 'r' + btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  assert.equal(await decodeShare(raw), null);
+  // a huge PGN would expand past the limit
+  const big = await encodeShare({ pgn: '1. e4 e5 '.repeat(60000), ply: 0, preset: 'fast', me: '' });
+  assert.equal(await decodeShare(big), null);
+});
+
+test('share: only a clean #share= hash counts', () => {
+  assert.equal(shareCodeFromHash('#share=zAbC_-1'), 'zAbC_-1');
+  assert.equal(shareCodeFromHash('#demo'), null);
+  assert.equal(shareCodeFromHash('#share=<script>'), null);
+  assert.equal(shareCodeFromHash(''), null);
+});
+
+// ------------------------------------------------------------------ engine pool
+test('engine pool: runs searches side by side but never more than its size, and cancel stops queued work', async () => {
+  let running = 0;
+  let peak = 0;
+  const pool = new EnginePool(3, { WorkerImpl: class { postMessage() {} terminate() {} } });
+  // replace the real engines with fakes that just take a little time
+  pool.engines.forEach((e) => {
+    e.analyze = async () => { running++; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, 15)); running--; return 'ok'; };
+    e.cancel = () => {};
+  });
+  const results = await Promise.all(Array.from({ length: 9 }, () => pool.analyze('x', {})));
+  assert.equal(results.length, 9);
+  assert.equal(peak, 3);
+  const queued = Array.from({ length: 6 }, () => pool.analyze('x', {}).then(() => 'done', (e) => e.name));
+  pool.cancel();
+  const settled = await Promise.all(queued);
+  assert.ok(settled.includes('CancelledError'), 'queued searches should be cancelled');
 });

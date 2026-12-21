@@ -6,7 +6,7 @@ import { CONFIG } from './config.js';
 import { MISTAKE_TYPE_LABELS } from './explain.js';
 
 const norm = (s) => String(s ?? '').trim().toLowerCase();
-const isBad = (m) => m.cat === 'mistake' || m.cat === 'blunder';
+const isBad = (m) => m.cat === 'mistake' || m.cat === 'miss' || m.cat === 'blunder';
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 /**

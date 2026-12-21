@@ -4,15 +4,18 @@
 import { CONFIG } from './config.js';
 import { parsePgn, PgnError } from './pgn.js';
 import { ApiError, fetchMonths, monthsBack, parseMonthValue, validateUsername } from './chesscom.js';
-import { Engine, CancelledError } from './engine.js';
+import { EnginePool, CancelledError } from './engine.js';
 import { analyzeGame } from './analyzer.js';
 import { resultCache, cacheKey } from './cache.js';
+import { encodeShare, decodeShare, gameToPgn, shareCodeFromHash } from './share.js';
 import { renderBoard } from './board.js';
-import { buildReport } from './report.js';
+import { buildReport, pickFocus } from './report.js';
 import { CERTAINTY_TEXT, MISTAKE_TYPE_LABELS } from './explain.js';
-import { CATEGORY_LABELS, CATEGORY_SYMBOLS, formatScore, winChance } from './classify.js';
+import { CATEGORY_LABELS, formatScore } from './classify.js';
+import { badgeIcon } from './badges.js';
+import { estimateRating } from './special.js';
 import { SAMPLE_GAMES_PGN } from './sample.js';
-import { play, soundForSan, isSoundEnabled, setSoundEnabled } from './sound.js';
+import { play, soundForSan } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -43,35 +46,17 @@ const state = {
   running: false,
   cancelled: false,
   focusName: '',
+  pick: 5, // how many of the newest games are ticked after loading
 };
 
-const engine = new Engine();
+const engine = new EnginePool(EnginePool.defaultSize());
 
-// ------------------------------------------------------------------ theme (not persisted on purpose)
+// ------------------------------------------------------------------ theme (follows the device setting)
 function initTheme() {
-  const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  $('theme-toggle').addEventListener('click', () => {
-    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-  });
-}
-
-// ------------------------------------------------------------------ sound (preference is remembered)
-function initSound() {
-  const btn = $('sound-toggle');
-  const paint = () => {
-    const on = isSoundEnabled();
-    btn.textContent = on ? '♪ Sound on' : '♪ Sound off';
-    btn.setAttribute('aria-pressed', String(on));
-    btn.setAttribute('aria-label', on ? 'Sound effects on. Click to mute.' : 'Sound effects off. Click to turn on.');
-  };
-  btn.addEventListener('click', () => {
-    setSoundEnabled(!isSoundEnabled());
-    paint();
-    if (isSoundEnabled()) play('move'); // a small confirmation tick
-  });
-  paint();
+  const query = window.matchMedia?.('(prefers-color-scheme: dark)');
+  const apply = () => { document.documentElement.dataset.theme = query?.matches ? 'dark' : 'light'; };
+  query?.addEventListener?.('change', apply);
+  apply();
 }
 
 // ------------------------------------------------------------------ messages
@@ -162,13 +147,31 @@ function loadPgnText(text) {
   }
 }
 
+/** Tick the newest games: `state.pick` is a number or 'all' (Chess.com games are listed newest first). */
+function selectNewest() {
+  const valid = state.games.filter((g) => g.valid);
+  state.selected = new Set(valid.slice(0, state.pick === 'all' ? valid.length : state.pick).map((g) => g.id));
+}
+
+/** Highlight the quick-pick button that matches what is ticked, if any. */
+function paintCountButtons() {
+  const valid = state.games.filter((g) => g.valid);
+  const matches = (n) => state.selected.size === n && valid.slice(0, n).every((g) => state.selected.has(g.id));
+  for (const b of document.querySelectorAll('.count-pick button')) {
+    const want = b.dataset.count === 'all' ? valid.length : Number(b.dataset.count);
+    const on = b.dataset.count === String(state.pick) && matches(Math.min(want, valid.length));
+    b.setAttribute('aria-pressed', String(on));
+    b.disabled = state.running;
+  }
+}
+
 function setGames(games, warning) {
   if (state.running) return;
   state.games = games;
   state.results = new Map();
   state.cachedFlags = new Set();
   state.currentId = null;
-  state.selected = new Set(games.filter((g) => g.valid).slice(0, 10).map((g) => g.id));
+  selectNewest();
   // restore cached results
   const preset = $('preset').value;
   for (const g of games) {
@@ -207,7 +210,20 @@ function gameSubtitle(g) {
   return bits.join(' · ');
 }
 
+/** "Won" / "Lost" for the player whose games these are, or who won if that is unknown. */
+function outcomeLabel(g, me) {
+  if (g.result === '1/2-1/2') return h('span', { class: 'outcome draw' }, 'Draw');
+  const winner = g.result === '1-0' ? 'white' : g.result === '0-1' ? 'black' : null;
+  if (!winner) return null; // unfinished or unknown result
+  const isWhite = g.white.toLowerCase() === me;
+  const isBlack = g.black.toLowerCase() === me;
+  // Player unknown (e.g. pasted PGN without a name): show the result from Black's side, so "White won" reads "Lost".
+  const won = isWhite === isBlack ? winner === 'black' : (winner === 'white') === isWhite;
+  return h('span', { class: `outcome ${won ? 'won' : 'lost'}` }, won ? 'Won' : 'Lost');
+}
+
 function renderGameList() {
+  const me = (state.focusName || pickFocus(state.games.filter((g) => g.valid), '') || '').toLowerCase();
   const ul = $('game-list');
   ul.replaceChildren();
   for (const g of state.games) {
@@ -227,19 +243,40 @@ function renderGameList() {
       class: 'game-open', type: 'button', disabled: res ? null : true,
       onclick: () => showGame(g.id),
     },
-      h('span', { class: 'game-title' }, gameTitle(g)),
+      h('span', { class: 'game-title' }, g.valid ? outcomeLabel(g, me) : null, gameTitle(g)),
       h('span', { class: 'game-sub muted' }, g.valid ? gameSubtitle(g) : `Cannot analyze: ${g.error}`));
     const status = res
       ? h('span', { class: 'chip ok' },
         `Acc ${res.accuracy.w?.toFixed(0) ?? '–'} / ${res.accuracy.b?.toFixed(0) ?? '–'}`,
-        state.cachedFlags.has(g.id) ? ' · saved' : '')
+        state.cachedFlags.has(g.id) ? ' · saved' : '', g.id === state.currentId ? ' · viewing' : ' · view ›')
       : h('span', { class: 'chip' + (g.valid ? '' : ' bad') }, g.valid ? 'not analyzed' : 'invalid');
     ul.append(h('li', { class: 'game-row' + (g.id === state.currentId ? ' current' : '') }, cb, open, status));
   }
   updateAnalyzeButton();
+  renderGameSwitch(me);
 }
 
+/** Previous / Next buttons in the review panel to cycle through the analyzed games. */
+function renderGameSwitch(me) {
+  const nav = $('game-switch');
+  const done = state.games.filter((g) => g.valid && state.results.has(g.id));
+  nav.hidden = done.length < 2;
+  nav.replaceChildren();
+  if (done.length < 2) return;
+  const at = Math.max(0, done.findIndex((g) => g.id === state.currentId));
+  const step = (d) => showGame(done[(at + d + done.length) % done.length].id, { scroll: false });
+  const g = done[at];
+  const white = g.white.toLowerCase() === me;
+  const black = g.black.toLowerCase() === me;
+  const label = white || black ? `vs ${white ? g.black : g.white}` : `${g.white} – ${g.black}`;
+  nav.append(
+    h('button', { type: 'button', class: 'btn', onclick: () => step(-1) }, '‹ Previous game'),
+    h('span', { class: 'game-switch-label', 'aria-live': 'polite' },
+      h('strong', {}, `Game ${at + 1} of ${done.length}`), outcomeLabel(g, me), h('span', { class: 'game-tab-name' }, label)),
+    h('button', { type: 'button', class: 'btn', onclick: () => step(1) }, 'Next game ›'));
+}
 function updateAnalyzeButton() {
+  paintCountButtons();
   const n = [...state.selected].filter((id) => state.games.some((g) => g.id === id && g.valid)).length;
   $('analyze').disabled = state.running || n === 0;
   $('analyze').textContent = n ? `Analyze ${n} selected game${n === 1 ? '' : 's'}` : 'Analyze selected';
@@ -283,7 +320,6 @@ function setRunning(running) {
   $('cancel').hidden = !running;
   $('progress-wrap').hidden = !running && $('progress-text').textContent === '';
   $('preset').disabled = running;
-  $('select-all').disabled = running;
   $('select-none').disabled = running;
   renderGameList();
 }
@@ -331,7 +367,8 @@ async function runAnalysis() {
       if (!state.currentId || gi === 0) showGame(g.id, { scroll: false });
       refreshReport();
     }
-    txt.textContent = `Done. Analyzed ${todo.length} game${todo.length === 1 ? '' : 's'} in ${formatDuration((performance.now() - started) / 1000)}.`;
+    txt.textContent = `Done. Analyzed ${todo.length} game${todo.length === 1 ? '' : 's'} in ${formatDuration((performance.now() - started) / 1000)}.` +
+      (todo.length > 1 ? ' Use the Next game button above the board, or click any game in the list.' : '');
     play('done');
   } catch (e) {
     if (e instanceof CancelledError) {
@@ -366,7 +403,7 @@ function showGame(id, { scroll = true } = {}) {
   state.ply = 0;
   const g = currentGame();
   // jump to the first serious mistake by the focus player, if any, else start
-  const first = res.moves.find((m) => m.cat === 'mistake' || m.cat === 'blunder');
+  const first = res.moves.find((m) => m.cat === 'mistake' || m.cat === 'miss' || m.cat === 'blunder');
   state.ply = first ? first.ply : 0;
   state.flipped = !!state.focusName && g.black.toLowerCase() === state.focusName.toLowerCase() && g.white.toLowerCase() !== state.focusName.toLowerCase();
   $('review').hidden = false;
@@ -389,24 +426,42 @@ function renderReview() {
   const side = (c) => {
     const name = c === 'w' ? g.white : g.black;
     const acc = res.accuracy[c];
-    const cnt = res.counts[c];
+    const rating = estimateRating(
+      acc, res.moves.filter((m) => m.color === c).length, g.headers[c === 'w' ? 'WhiteElo' : 'BlackElo']);
     return h('div', { class: 'player' },
       h('span', { class: `dot ${c === 'w' ? 'white' : 'black'}`, 'aria-hidden': 'true' }),
       h('strong', {}, name),
       h('span', { class: 'acc' }, acc == null ? '–' : `${acc.toFixed(1)}% accuracy`),
-      h('span', { class: 'muted small' },
-        [['inaccuracy', 'inaccuracies'], ['mistake', 'mistakes'], ['blunder', 'blunders']].map(([s, p]) => `${cnt[s]} ${cnt[s] === 1 ? s : p}`).join(' · ')));
+      h('span', { class: 'rating', title: 'Rough estimate from this game\'s accuracy and the player\'s rating' },
+        rating == null ? 'Game rating: game too short' : `Game rating ≈ ${rating}`));
   };
   $('players').replaceChildren(side('w'), side('b'));
+  renderCounts(g, res);
   const meta = res.meta || {};
   $('summary').textContent =
     `Result ${g.result} · Stockfish 19 lite, ${CONFIG.depthPresets[meta.preset]?.label ?? meta.preset} (target depth ${meta.targetDepth}, shallowest reached ${meta.minDepthReached}).`;
   renderMoveList(res);
   renderGraph(res);
   renderPosition();
+  const c = CONFIG.classification;
   $('legend').textContent =
-    'Marks: ' + Object.keys(CATEGORY_LABELS).map((k) => `${CATEGORY_SYMBOLS[k]} ${CATEGORY_LABELS[k]}`).join(' · ') +
-    `. Thresholds are win-chance points lost: best ≤ ${CONFIG.classification.best}, good ≤ ${CONFIG.classification.good}, inaccuracy ≤ ${CONFIG.classification.inaccuracy}, mistake ≤ ${CONFIG.classification.mistake}, blunder above that.`;
+    `Win-chance points lost: best ≤ ${c.best}, excellent ≤ ${c.excellent}, good ≤ ${c.good}, inaccuracy ≤ ${c.inaccuracy}, mistake ≤ ${c.mistake}, blunder above that. ` +
+    'Brilliant: a near-best move that gives up material. Great: the only good move. Book: a well-known opening line. Miss: the opponent slipped and the winning chance was not taken. ' +
+    'These labels and the game rating are MoveCoach\'s own estimates and can differ from other sites.';
+}
+
+/** White count | badge | name | Black count, one row per move category. */
+function renderCounts(g, res) {
+  const rows = Object.entries(CATEGORY_LABELS).map(([cat, label]) =>
+    h('tr', { class: `cat-${cat}` },
+      h('td', { class: 'n' }, res.counts.w[cat] ?? 0),
+      h('td', { class: 'ic' }, badgeIcon(cat)),
+      h('th', { scope: 'row' }, label),
+      h('td', { class: 'n' }, res.counts.b[cat] ?? 0)));
+  $('counts').replaceChildren(
+    h('caption', { class: 'sr-only' }, `Move counts: ${g.white} (White) and ${g.black} (Black)`),
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'White'), h('td'), h('td'), h('th', { scope: 'col' }, 'Black'))),
+    h('tbody', {}, rows));
 }
 
 function renderMoveList(res) {
@@ -417,7 +472,7 @@ function renderMoveList(res) {
       type: 'button', class: `mv cat-${m.cat}`, 'data-ply': m.ply,
       'aria-label': `${moveLabel(m.ply, m.san)}, ${CATEGORY_LABELS[m.cat]}`,
       onclick: () => goto(m.ply),
-    }, m.san, h('span', { class: 'mark', 'aria-hidden': 'true' }, CATEGORY_SYMBOLS[m.cat]));
+    }, m.san, h('span', { class: 'mark', 'aria-hidden': 'true' }, badgeIcon(m.cat)));
   for (let i = 0; i < res.moves.length; i += 2) {
     const w = res.moves[i];
     const b = res.moves[i + 1];
@@ -444,7 +499,7 @@ function renderGraph(res) {
   mk('line', { x1: 0, x2: 600, y1: 35, y2: 35, class: 'g-mid' });
   mk('polyline', { points: pts.join(' '), class: 'g-line', fill: 'none' });
   res.moves.forEach((m) => {
-    if (m.cat === 'mistake' || m.cat === 'blunder') {
+    if (m.cat === 'mistake' || m.cat === 'miss' || m.cat === 'blunder') {
       mk('circle', { cx: x(m.ply), cy: y(res.winChances[m.ply]), r: 3.2, class: `g-dot cat-${m.cat}` });
     }
   });
@@ -479,14 +534,14 @@ function renderPosition() {
   const fen = mv ? mv.fenAfter : g.moves[0].fenBefore;
 
   let arrow = null;
-  if (rec && $('show-best').checked && rec.bestUci && rec.cat !== 'best') {
+  if (rec && $('show-best').checked && rec.bestUci && rec.uci !== rec.bestUci && rec.cat !== 'book') {
     arrow = { from: rec.bestUci.slice(0, 2), to: rec.bestUci.slice(2, 4) };
   }
   renderBoard($('board'), fen, {
     flipped: state.flipped,
     lastMove: mv ? { from: mv.from, to: mv.to } : null,
     arrow,
-    mark: rec && rec.cat !== 'good' ? { sq: mv.to, cat: rec.cat } : null,
+    mark: rec ? { sq: mv.to, cat: rec.cat } : null,
   });
   $('board').setAttribute('aria-label', mv ? `Board after ${moveLabel(ply, mv.san)}` : 'Starting position');
 
@@ -540,10 +595,21 @@ function renderExplanation(rec, g) {
   box.append(
     h('h3', {},
       moveLabel(rec.ply, rec.san), ' ',
-      h('span', { class: `badge-cat cat-${rec.cat}` }, `${CATEGORY_SYMBOLS[rec.cat]} ${CATEGORY_LABELS[rec.cat]}`)),
+      h('span', { class: `badge-cat cat-${rec.cat}` }, badgeIcon(rec.cat), CATEGORY_LABELS[rec.cat])),
     h('p', { class: 'muted small' }, `Played by ${who}`),
   );
   const evalLine = `${formatScore(rec.evalBefore, mover)} → ${formatScore(rec.evalAfter, mover)}`;
+  const praise = {
+    brilliant: 'A brilliant move: it offers material, and the engine says it works.',
+    great: 'A great move: it was the only move that kept the position this good. The alternatives were clearly worse.',
+    excellent: 'An excellent move, almost as good as the engine\'s first choice.',
+    book: 'A book move: a well-known position from opening theory.',
+  };
+  if (praise[rec.cat]) {
+    box.append(h('p', {}, praise[rec.cat]));
+    box.append(h('p', { class: 'muted small' }, `Evaluation (from ${mover === 'w' ? 'White' : 'Black'}'s side): ${evalLine}`));
+    return;
+  }
   if (rec.cat === 'best') {
     box.append(h('p', {}, rec.uci === rec.bestUci ? "This was the engine's top choice." : 'This was as good as the engine\'s top choice (within a very small margin).'));
     box.append(h('p', { class: 'muted small' }, `Evaluation (from ${mover === 'w' ? 'White' : 'Black'}'s side): ${evalLine}`));
@@ -574,6 +640,11 @@ function renderExplanation(rec, g) {
         ex.replyLine?.length ? h('p', { class: 'small' }, h('strong', {}, 'After your move: '), ex.replyLine.join(' ')) : null));
     }
   }
+}
+
+/** Lower-case name of the player whose games these are ('' if unknown). */
+function focusLower() {
+  return (state.focusName || pickFocus(state.games.filter((g) => g.valid), '') || '').toLowerCase();
 }
 
 function res_depth() {
@@ -688,10 +759,68 @@ function initKeyboard() {
   });
 }
 
+// ------------------------------------------------------------------ share links
+async function copyShareLink() {
+  const g = currentGame();
+  const res = state.results.get(state.currentId);
+  const status = $('share-status');
+  if (!g || !res) return;
+  const me = [g.white, g.black].find((n) => n.toLowerCase() === focusLower()) ?? '';
+  const code = await encodeShare({
+    pgn: gameToPgn(g),
+    ply: state.ply,
+    preset: res.meta?.preset,
+    me,
+  });
+  const url = `${location.href.split('#')[0]}#share=${code}`;
+  const box = $('share-link');
+  try {
+    await navigator.clipboard.writeText(url);
+    box.hidden = true;
+    status.textContent = 'Link copied. Anyone who opens it sees this game and move; the game is stored in the link itself, not on a server.';
+  } catch {
+    // clipboard blocked: show the link so it can be copied by hand
+    box.value = url;
+    box.hidden = false;
+    box.select();
+    status.textContent = 'Could not copy automatically. Copy the link below.';
+  }
+}
+
+/** Open a game from a share link: load it, analyze it here, and jump to the shared move. */
+async function openShared(code) {
+  if (state.running) return;
+  const data = await decodeShare(code);
+  if (!data) {
+    setError('This shared link looks damaged or incomplete, so the game could not be opened.');
+    return;
+  }
+  $('tab-pgn').click();
+  $('pgn-text').value = data.pgn;
+  $('focus-name').value = data.me;
+  if (data.preset && CONFIG.depthPresets[data.preset] && $('preset').value !== data.preset) {
+    $('preset').value = data.preset;
+    $('preset').dispatchEvent(new Event('change'));
+  }
+  loadPgnText(data.pgn);
+  const g = state.games.find((x) => x.valid);
+  if (!g) return;
+  state.selected = new Set([g.id]);
+  if (!state.results.has(g.id)) {
+    setStatus('Opened a shared game. Analyzing it on your device…');
+    await runAnalysis();
+  }
+  const res = state.results.get(g.id);
+  if (!res) return;
+  showGame(g.id);
+  state.ply = Math.min(data.ply, res.moves.length);
+  renderPosition();
+  setStatus('Opened a shared game.');
+}
+
 // ------------------------------------------------------------------ init
 function init() {
   initTheme();
-  initSound();
   initTabs();
   initPresets();
   initKeyboard();
@@ -723,10 +852,13 @@ function init() {
     $('progress-text').textContent = 'Cancelling…';
     engine.cancel();
   });
-  $('select-all').addEventListener('click', () => {
-    state.selected = new Set(state.games.filter((g) => g.valid).map((g) => g.id));
-    renderGameList();
-  });
+  for (const b of document.querySelectorAll('.count-pick button')) {
+    b.addEventListener('click', () => {
+      state.pick = b.dataset.count === 'all' ? 'all' : Number(b.dataset.count);
+      selectNewest();
+      renderGameList();
+    });
+  }
   $('select-none').addEventListener('click', () => {
     state.selected = new Set();
     renderGameList();
@@ -742,12 +874,19 @@ function init() {
   $('nav-prev').addEventListener('click', () => goto(state.ply - 1));
   $('nav-next').addEventListener('click', () => goto(state.ply + 1));
   $('nav-last').addEventListener('click', () => goto(1e9));
+  $('share').addEventListener('click', copyShareLink);
+  window.addEventListener('hashchange', () => {
+    const c = shareCodeFromHash(location.hash);
+    if (c) openShared(c);
+  });
   $('flip').addEventListener('click', () => {
     state.flipped = !state.flipped;
     renderPosition();
   });
   // expose for debugging / automated checks
   window.__movecoach = { state, goto };
+  const sharedCode = shareCodeFromHash(location.hash);
+  if (sharedCode) openShared(sharedCode);
   // #demo loads the sample games and analyzes them (used for the README screenshots).
   if (location.hash === '#demo') {
     $('tab-pgn').click();

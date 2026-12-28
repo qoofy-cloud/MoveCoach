@@ -6,12 +6,13 @@
   <title>MoveCoach – free in-browser chess move analysis</title>
   <meta name="description" content="Analyze your chess games with Stockfish running entirely in your browser. Plain-English explanations and a pattern report. Free and open source (GPL-3.0).">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/theme.css">
 </head>
 <body>
 <a class="skip" href="#load">Skip to content</a>
 <header class="site-header">
   <div class="brand">
-    <svg class="logo" viewBox="0 0 45 45" aria-hidden="true"><rect width="45" height="45" rx="9" fill="currentColor"/><path d="M12 33h21M15 33l2-12c-3-2-4-6-1-9 2-2 6-2 8 0l5 5-4 2 2 3-3 11" fill="none" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="logo-tile" aria-hidden="true"><img src="assets/pieces/wN.svg" alt=""></span>
     <div>
       <h1>MoveCoach</h1>
       <p class="tagline">Find out where your games were won and lost. Analysis runs in your browser.</p>
@@ -21,7 +22,7 @@
 
 <main>
   <section id="load" class="card" aria-labelledby="load-h">
-    <h2 id="load-h">1. Load games</h2>
+    <h2 id="load-h"><span class="step">1</span> Load games</h2>
     <div class="tabs" role="tablist" aria-label="Game source">
       <button role="tab" id="tab-chesscom" aria-controls="form-chesscom" aria-selected="true" class="tab active" type="button">Chess.com username</button>
       <button role="tab" id="tab-pgn" aria-controls="form-pgn" aria-selected="false" class="tab" type="button">Paste PGN</button>
@@ -65,7 +66,7 @@
   </section>
 
   <section id="games" class="card" aria-labelledby="games-h" hidden>
-    <h2 id="games-h">2. Choose games and analyze</h2>
+    <h2 id="games-h"><span class="step">2</span> Choose games and analyze</h2>
     <div class="toolbar">
       <label>Depth
         <select id="preset"></select>
@@ -94,13 +95,8 @@
   </section>
 
   <section id="review" class="card" aria-labelledby="review-h" hidden>
-    <h2 id="review-h">3. Move analysis</h2>
+    <h2 id="review-h"><span class="step">3</span> Move analysis</h2>
     <nav id="game-switch" class="game-switch" aria-label="Switch between analyzed games" hidden></nav>
-    <div class="review-head">
-      <div id="players" class="players"></div>
-      <table id="counts" class="counts"></table>
-      <div id="summary" class="summary"></div>
-    </div>
     <div class="review-grid">
       <div class="board-col">
         <div class="board-wrap">
@@ -123,6 +119,11 @@
         <svg id="graph" class="graph" viewBox="0 0 600 70" preserveAspectRatio="none" role="img" aria-label="Evaluation graph. Click to jump to a move."></svg>
       </div>
       <div class="side-col">
+        <div class="review-head">
+          <div id="players" class="players"></div>
+          <table id="counts" class="counts"></table>
+          <div id="summary" class="summary"></div>
+        </div>
         <div id="explain" class="explain" aria-live="polite"></div>
         <ol id="movelist" class="movelist" aria-label="Move list"></ol>
         <p class="legend small muted" id="legend"></p>
@@ -131,7 +132,7 @@
   </section>
 
   <section id="report" class="card" aria-labelledby="report-h" hidden>
-    <h2 id="report-h">4. Pattern report</h2>
+    <h2 id="report-h"><span class="step">4</span> Pattern report</h2>
     <div id="report-body"></div>
   </section>
 </main>

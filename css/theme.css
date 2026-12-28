@@ -1,0 +1,130 @@
+/* MoveCoach look: modern chess-site style. Charcoal panels, green raised buttons, green board.
+   Loaded after style.css and only changes appearance. Always dark. No downloaded fonts. */
+
+:root, :root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #302e2b;
+  --surface: #262421;
+  --surface-2: #21201d;
+  --raised: #3c3a37;
+  --text: #ffffff;
+  --muted: #b4b2b0;
+  --border: #43413e;
+  --accent: #81b64c;
+  --accent-dark: #45753c;
+  --accent-text: #ffffff;
+  --link: #a3d160;
+  --focus: #a3d160;
+  --danger: #fa6a5f;
+  --warn-bg: #4a3d17;
+  --warn-text: #ffe39a;
+  --sq-light: #ebecd0;
+  --sq-dark: #739552;
+  --hl: rgba(255, 255, 51, 0.5);
+  --arrow: #ffaa00;
+  --shadow: 0 4px 16px rgb(0 0 0 / .22);
+}
+
+body { font: 500 15px/1.5 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4 { font-family: 'Segoe UI Variable Display', 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif; font-weight: 800; }
+
+/* ---------- top bar ---------- */
+.site-header { width: 100%; margin: 0 0 1.25rem; padding: .8rem max(.75rem, (100% - 1180px) / 2); background: var(--surface); }
+.logo-tile { width: 42px; height: 42px; flex: none; display: grid; place-items: center; background: var(--accent); border-radius: 8px; box-shadow: 0 3px 0 var(--accent-dark); }
+.logo-tile img { width: 36px; height: 36px; }
+h1 { font-size: 1.5rem; letter-spacing: -.01em; }
+.tagline { margin: 0; font-size: .85rem; }
+
+/* ---------- panels ---------- */
+.card { border: none; border-radius: 8px; padding: 1.25rem; box-shadow: var(--shadow); }
+h2 { font-size: 1.25rem; margin-bottom: 1rem; }
+.step { display: none; }
+
+/* ---------- buttons and inputs ---------- */
+.btn { font-weight: 700; border: none; border-radius: 6px; background: var(--raised); box-shadow: 0 3px 0 rgb(0 0 0 / .35); padding: .55rem 1rem; }
+.btn:hover:not(:disabled) { filter: brightness(1.15); }
+.btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 rgb(0 0 0 / .35); }
+.btn.primary { background: var(--accent); box-shadow: 0 4px 0 var(--accent-dark); font-size: 1.05rem; font-weight: 800; text-shadow: 0 1px 1px rgb(0 0 0 / .25); }
+.btn.ghost { background: var(--raised); }
+.btn.danger { background: transparent; border: 1px solid var(--danger); box-shadow: none; }
+.btn.small { box-shadow: none; }
+input, select, textarea { border-radius: 6px; background: var(--raised); border: 1px solid transparent; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+
+.tabs { gap: 0; border: none; background: var(--surface-2); border-radius: 8px; padding: 4px; width: fit-content; max-width: 100%; }
+.tab { border: none; margin: 0; border-radius: 6px; font-weight: 700; padding: .45rem 1rem; }
+.tab.active { background: var(--raised); color: var(--text); }
+
+.count-pick button { border: none; background: var(--raised); border-radius: 6px; font-weight: 700; }
+.count-pick button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+progress { appearance: none; height: 10px; border: none; border-radius: 99px; overflow: hidden; background: var(--surface-2); }
+progress::-webkit-progress-bar { background: var(--surface-2); }
+progress::-webkit-progress-value { background: var(--accent); }
+progress::-moz-progress-bar { background: var(--accent); }
+
+/* ---------- game list ---------- */
+.game-list { border: none; border-radius: 8px; background: var(--surface-2); }
+.game-row { border-bottom: 1px solid #302e2b; }
+.game-row:hover { background: #2c2a27; }
+.game-row.current { background: var(--raised); box-shadow: inset 4px 0 0 var(--accent); }
+.game-row input { accent-color: var(--accent); }
+.game-title { font-weight: 700; }
+.chip { border-radius: 6px; font-weight: 700; background: var(--raised); }
+.chip.ok { background: #1c1b19; color: var(--muted); }
+.outcome { border: none; border-radius: 4px; font-weight: 800; font-size: .72rem; }
+.outcome.won, [data-theme="dark"] .outcome.won { background: var(--accent); color: #fff; }
+.outcome.lost, [data-theme="dark"] .outcome.lost { background: #e0524a; color: #fff; }
+.outcome.draw { background: #6b6966; color: #fff; }
+
+/* ---------- review: board on the left, analysis panel on the right ---------- */
+.review-grid { grid-template-columns: minmax(300px, 600px) minmax(0, 1fr); }
+.side-col { min-width: 0; background: var(--surface-2); border-radius: 8px; padding: .9rem; }
+.review-head { margin-bottom: .8rem; }
+.player { background: var(--raised); border-radius: 6px; padding: .45rem .7rem; }
+.player strong { font-weight: 800; }
+.player .acc { color: var(--accent); }
+.dot { border: none; border-radius: 3px; }
+.counts { max-width: none; margin: .2rem 0; }
+.review-head .counts { flex: 1 1 100%; }
+.counts th, .counts td { padding: .2rem .4rem; }
+.counts .ic .qbadge { width: 1.5rem; height: 1.5rem; }
+.counts tbody th { font-weight: 700; color: var(--muted); }
+
+.board { border-radius: 4px; }
+.board .coord { font-weight: 800; }
+.board .arrow { opacity: .8; }
+.evalbar { border: none; border-radius: 4px; background: #403d39; }
+.evalbar-white { background: #fff; }
+.graph { border-radius: 6px; }
+.graph .g-bg { fill: #403d39; }
+.graph .g-area { fill: #fff; }
+.graph .g-line { stroke: #fff; }
+.graph .g-mid { stroke: #8b8987; }
+.graph .g-cursor { stroke: var(--accent); }
+
+.controls .btn:not(#flip):not(#share) { flex: 1; font-size: 1.1rem; min-height: 46px; }
+.check input { accent-color: var(--accent); }
+.explain { background: var(--raised); border-radius: 8px; }
+.movelist { border: none; background: var(--surface); border-radius: 6px; }
+.movelist li { border: none; }
+.movelist li:nth-child(even) { background: #2b2926; }
+.mv { font-weight: 700; border-radius: 4px; }
+.mv:hover { background: var(--raised); }
+.mv.active { background: #565352; color: #fff; }
+.rcard { border-radius: 8px; }
+.bar, .bar > span { border-radius: 99px; }
+
+@media (max-width: 860px) { .review-grid { grid-template-columns: minmax(0, 1fr); } }
+
+@media (max-width: 520px) {
+  .card { padding: 1rem .75rem; }
+  .side-col { padding: .6rem; }
+  .game-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .6rem; }
+  .game-row .chip { grid-column: 2; justify-self: start; }
+  .game-title { white-space: normal; }
+  .game-switch { grid-template-columns: 1fr 1fr; height: auto; }
+  .game-switch-label { grid-column: 1 / -1; grid-row: 1; }
+  .player { flex-wrap: wrap; }
+  .player strong { flex-basis: calc(100% - 2rem); }
+}

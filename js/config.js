@@ -59,9 +59,14 @@ export const CONFIG = {
     mateCp: 1500,
   },
 
-  // Per-move accuracy (0-100) = a * exp(b * lossPoints) + c, clamped. Same published fit.
-  // A side's accuracy is the plain average of its per-move accuracies.
+  // Per-move accuracy (0-100) = a * exp(b * lossPoints) + c, clamped. Same published fit; book moves count 100.
   accuracy: { a: 103.1668, b: -0.04354, c: -3.1669 },
+
+  // A side's accuracy = scale * (average per-move accuracy) + offset. Fitted in December 2026 to the
+  // accuracy Chess.com publishes for 46 public games (92 player scores, players rated about 700-2300):
+  // typical difference 2.5 points at Normal depth, 3.7 at Fast. Below `knee` the line is replaced by a
+  // straight run to zero, because no games that bad were in the sample.
+  sideAccuracy: { scale: 2.05, offset: -105.7, knee: 50 },
 
   // ---------------------------------------------------------------------------
   // Engine
@@ -70,11 +75,17 @@ export const CONFIG = {
   // single complicated position can never stall the whole run. The depth actually reached
   // is stored and shown with every result.
   depthPresets: {
-    fast: { label: 'Fast', depth: 10, movetimeMs: 1000 },
-    normal: { label: 'Normal', depth: 14, movetimeMs: 2500 },
-    deep: { label: 'Deep', depth: 18, movetimeMs: 6000 },
+    fast: { label: 'Fast', depth: 10, movetimeMs: 1000, verify: { depth: 13, movetimeMs: 1000 } },
+    normal: { label: 'Normal', depth: 14, movetimeMs: 2500, verify: { depth: 18, movetimeMs: 3000 } },
+    deep: { label: 'Deep', depth: 18, movetimeMs: 6000, verify: { depth: 20, movetimeMs: 8000 } },
   },
+  // Second pass: moves that look like errors (minLoss to maxLoss win-chance points; anything above is
+  // beyond doubt) or Brilliant are searched again at the preset's `verify` depth before they are judged.
+  verify: { minLoss: 4, maxLoss: 40, maxRounds: 2 },
   defaultPreset: 'normal',
+  // A very shallow first look at every position, shown while the real analysis is still running.
+  // `single`: skip the extra search for Great moves. Never saved and never used in the report.
+  quickLook: { depth: 8, movetimeMs: 300, single: true },
   engine: {
     workerUrl: 'vendor/stockfish/stockfish-19-lite-single.js',
     hashMb: 32,
@@ -116,10 +127,14 @@ export const CONFIG = {
     winningBefore: 75,
     // ...and a mistake/blunder dropped it below this.
     winningAfterBelow: 65,
-    // Minimum material (pawn units) the engine's main line must win for the "short tactic" rule.
-    materialDropMin: 2,
-    // How many plies of the engine's reply line are replayed to look for material changes (even number).
-    pvPlies: 4,
+    // How many plies of each engine line are replayed to count material once the captures settle.
+    settlePlies: 9,
+    // A single pawn is only given as the reason if the evaluation dropped by no more than this (centipawns).
+    pawnExplainsCp: 250,
+    // A missed tactic is only claimed if the engine's line leaves you at least this much better (centipawns).
+    tacticMinCp: 50,
+    // Evaluation drop beyond what the material explains before king safety is suggested as the reason.
+    kingAttackCp: 200,
     // Smallest piece value counted as "hanging" (1 = pawns too).
     hangingMinValue: 1,
   },
@@ -129,7 +144,7 @@ export const CONFIG = {
   // ---------------------------------------------------------------------------
   report: {
     minMovesPerPhase: 15,
-    colorGapPoints: 5, // accuracy difference between colours worth mentioning
+    colorGapPoints: 10, // accuracy difference between colours worth mentioning
     minMistakesForPatterns: 3,
     smallSampleGames: 3,
   },
@@ -143,16 +158,23 @@ export const CONFIG = {
     rateLimitRetries: 2,
     rateLimitWaitMs: 4000,
     maxExtraMonths: 2,
+    // a game that just ended: how often to look for it, and how far back to search for an old one
+    recheckMs: 60000, // coming back to the tab looks for new games at most this often
+    waitTries: 12,
+    waitMs: 15000,
+    searchMonths: 12,
   },
   analysis: {
     maxGamesPerRun: 100,
+    parallelGames: 3, // games analyzed side by side, so no engine waits for the slowest position of one game
+    autoGames: 5, // newest games analyzed by themselves when the site opens
     maxPlies: 400,
   },
   cache: {
     keyPrefix: 'movecoach:v1:',
     maxEntries: 100,
     // bump when classification/explanation logic changes so stale results are ignored
-    logicVersion: 3,
+    logicVersion: 6,
   },
 };
 

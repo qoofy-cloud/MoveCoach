@@ -124,7 +124,7 @@ export class Engine {
    * Search `fen`. Resolves with { score (side-to-move POV), bestmove, pv, depth, nodes }.
    * `movetimeMs` is a hard safety cap per position.
    */
-  async analyze(fen, { depth, movetimeMs, multipv = 1 }) {
+  async analyze(fen, { depth, movetimeMs, multipv = 1, skill = null }) {
     await this.init();
     // Start every search from a clean slate (empty hash). Otherwise the answer for a position would
     // depend on what the same engine searched before, so results would change with scheduling.
@@ -136,13 +136,17 @@ export class Engine {
     }
     let last = null;
     let second = null;
+    const byDepth = new Map(); // depth -> { first, second }, to compare lines of equal depth
     const done = new Promise((resolve, reject) => {
       this.pending = { reject };
       this.handler = (line) => {
         const info = parseInfoLine(line);
         if (info && (!last || info.depth >= last.depth)) last = info;
         const alt = multipv > 1 ? parseInfoLine(line, 2) : null;
-        if (alt && (!second || alt.depth >= second.depth)) second = alt;
+        if (multipv > 1 && (info || alt)) {
+          const d = (info ?? alt).depth;
+          byDepth.set(d, { ...byDepth.get(d), ...(info ? { first: info } : { second: alt }) });
+        }
         if (line.startsWith('bestmove')) {
           this.handler = null;
           this.pending = null;
@@ -151,10 +155,16 @@ export class Engine {
       };
     });
     this._send(`setoption name MultiPV value ${multipv}`);
+    if (skill != null) this._send(`setoption name Skill Level value ${skill}`); // weaker play for practice games
     this._send(`position fen ${fen}`);
     this._send(`go depth ${depth} movetime ${movetimeMs}`);
     const bestmove = await done;
     if (!last) throw new Error('The engine returned no evaluation for this position.');
+    const pair = [...byDepth.values()].reverse().find((p) => p.first && p.second);
+    if (pair) {
+      last = pair.first;
+      second = pair.second;
+    }
     return { score: last.score, bestmove: bestmove ?? last.pv[0] ?? null, pv: last.pv, depth: last.depth, nodes: last.nodes, second };
   }
 
@@ -193,10 +203,12 @@ export class EnginePool {
     this.waiters = [];
   }
 
-  /** A sensible pool size for this device: spare cores, at most 4. */
-  static defaultSize() {
-    const cores = globalThis.navigator?.hardwareConcurrency ?? 2;
-    return Math.max(1, Math.min(4, cores - 1));
+  /**
+   * A sensible pool size for this device. "Cores" here are threads, usually two per real core, and engines
+   * sharing a core gain little: so one engine per real core, at most 8, and at most 4 if memory is short.
+   */
+  static defaultSize({ hardwareConcurrency: cores = 2, deviceMemory: gb = 8 } = globalThis.navigator ?? {}) {
+    return Math.max(1, Math.min(cores - 1, Math.max(4, cores >> 1), gb >= 8 ? 8 : 4));
   }
 
   _take() {

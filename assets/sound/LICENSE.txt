@@ -1,0 +1,6 @@
+The .wav files are made by make-sounds.py for MoveCoach. No recordings are used.
+License: GNU General Public License, version 3 (see LICENSE in the main folder).
+
+Earlier versions of MoveCoach used .mp3 files from the Lichess "SFX" set by Enigmahack
+(https://github.com/Enigmahack, AGPL-3.0-or-later). If any .mp3 files are still in this folder,
+they are those, are no longer used and can be deleted.

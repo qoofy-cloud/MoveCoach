@@ -4,10 +4,11 @@
 
 import { CONFIG } from './config.js';
 import { MISTAKE_TYPE_LABELS } from './explain.js';
+import { sideAccuracy } from './classify.js';
+import { openingName } from './scan.js';
 
 const norm = (s) => String(s ?? '').trim().toLowerCase();
 const isBad = (m) => m.cat === 'mistake' || m.cat === 'miss' || m.cat === 'blunder';
-const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 /**
  * Whose moves does the report cover? Uses the typed name when given; otherwise the name that appears in
@@ -48,7 +49,7 @@ function stats(moves) {
   const bad = moves.filter(isBad).length;
   return {
     moves: moves.length,
-    accuracy: mean(moves.map((m) => m.accuracy)),
+    accuracy: sideAccuracy(moves), // same scale as the accuracy shown for each game
     mistakes: bad,
     blunders: moves.filter((m) => m.cat === 'blunder').length,
     mistakeRate: moves.length ? bad / moves.length : null,
@@ -135,6 +136,47 @@ export function buildReport(entries, typedName = '', cfg = CONFIG) {
   return report;
 }
 
+/** Results per opening and colour for one player, most played first. Needs no engine, so it covers every loaded game. */
+export function buildOpenings(games, focus, limit = 6) {
+  const me = norm(focus);
+  const rows = new Map();
+  for (const g of games) {
+    if (!g.valid || !me) continue;
+    const name = openingName(g.headers);
+    if (name === 'Other') continue;
+    for (const c of sidesFor(g, me)) {
+      const o = outcome(g, c);
+      if (!o) continue;
+      const key = `${name}|${c}`;
+      if (!rows.has(key)) rows.set(key, { name, color: c, games: 0, win: 0, draw: 0, loss: 0 });
+      const r = rows.get(key);
+      r.games++;
+      r[o]++;
+    }
+  }
+  return [...rows.values()]
+    .map((r) => ({ ...r, score: (r.win + r.draw / 2) / r.games }))
+    .sort((a, b) => b.games - a.games || b.score - a.score)
+    .slice(0, limit);
+}
+
+/** One player's accuracy game by game, oldest first. `entries` is newest first, like the game list. */
+export function buildTrend(entries, focus) {
+  const me = norm(focus);
+  const points = [];
+  for (const { game, result } of entries) {
+    const sides = me ? sidesFor(game, me) : [];
+    if (sides.length !== 1 || result.accuracy[sides[0]] == null) continue;
+    points.push({
+      id: game.id,
+      accuracy: result.accuracy[sides[0]],
+      outcome: outcome(game, sides[0]),
+      opponent: sides[0] === 'w' ? game.black : game.white,
+    });
+  }
+  return points.reverse();
+}
+
 const ADVICE = {
   'hanging-piece': {
     title: 'Check what is undefended before every move',
@@ -159,6 +201,18 @@ const ADVICE = {
   'material-loss': {
     title: 'Calculate two or three moves deeper in tactical positions',
     advice: 'Several mistakes lost material within a few moves. When there are captures or checks on the board, calculate the forcing lines to the end before choosing.',
+  },
+  'missed-tactic': {
+    title: 'Look for tactics when it is your move',
+    advice: 'Several times a short combination would have won material. Before a quiet move, look at every check, capture and threat you have and follow each one for two or three moves.',
+  },
+  'king-attack': {
+    title: 'Notice attacks on your king earlier',
+    advice: 'Count how many enemy pieces point at the squares around your king. When there are two or more, bring a defender or trade one of the attackers before doing anything else.',
+  },
+  promotion: {
+    title: 'Watch the passed pawns',
+    advice: 'Stop an enemy passed pawn early, with a piece in front of it, and push your own when the path is clear.',
   },
   'threw-advantage': {
     title: 'Convert winning positions carefully',

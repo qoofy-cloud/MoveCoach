@@ -1,10 +1,57 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MoveCoach – free in-browser chess move analysis</title>
   <meta name="description" content="Analyze your chess games with Stockfish running entirely in your browser. Plain-English explanations and a pattern report. Free and open source (GPL-3.0).">
+  <meta name="theme-color" content="#262421">
+  <meta property="og:title" content="MoveCoach – find the moves that cost you the game">
+  <meta property="og:description" content="Free chess game analysis with plain-English explanations and a talking coach. Runs in your browser.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://qoofy-cloud.github.io/MoveCoach/assets/icons/preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://api.chess.com" crossorigin>
+  <!-- every script the page needs at once, so the browser does not discover them one after another (checked by a test) -->
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="modulepreload" href="js/config.js">
+  <link rel="modulepreload" href="js/pgn.js">
+  <link rel="modulepreload" href="vendor/chess.js/chess.js">
+  <link rel="modulepreload" href="js/chesscom.js">
+  <link rel="modulepreload" href="js/engine.js">
+  <link rel="modulepreload" href="js/analyzer.js">
+  <link rel="modulepreload" href="js/classify.js">
+  <link rel="modulepreload" href="js/explain.js">
+  <link rel="modulepreload" href="js/special.js">
+  <link rel="modulepreload" href="js/book.js">
+  <link rel="modulepreload" href="js/cache.js">
+  <link rel="modulepreload" href="js/share.js">
+  <link rel="modulepreload" href="js/board.js">
+  <link rel="modulepreload" href="js/pieces.js">
+  <link rel="modulepreload" href="js/badges.js">
+  <link rel="modulepreload" href="js/report.js">
+  <link rel="modulepreload" href="js/scan.js">
+  <link rel="modulepreload" href="js/types.js">
+  <link rel="modulepreload" href="js/gameinfo.js">
+  <link rel="modulepreload" href="js/voice.js">
+  <link rel="modulepreload" href="js/voice-text.js">
+  <link rel="modulepreload" href="js/voices.js">
+  <link rel="modulepreload" href="js/coach-game.js">
+  <link rel="modulepreload" href="js/training.js">
+  <link rel="modulepreload" href="js/sample.js">
+  <link rel="modulepreload" href="js/sound.js">
+  <link rel="modulepreload" href="js/quick.js">
+  <link rel="modulepreload" href="js/train-ui.js">
+  <link rel="modulepreload" href="js/board-input.js">
+  <link rel="modulepreload" href="js/chat.js">
+  <link rel="modulepreload" href="js/spar-ui.js">
+  <link rel="modulepreload" href="js/judge.js">
+  <link rel="modulepreload" href="js/spar.js">
+  <link rel="modulepreload" href="js/coach-ui.js">
+  <link rel="modulepreload" href="js/coach-talk.js">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/theme.css">
 </head>
@@ -18,31 +65,45 @@
       <p class="tagline">Find out where your games were won and lost. Analysis runs in your browser.</p>
     </div>
   </div>
+  <nav class="main-nav" aria-label="Main">
+    <button type="button" id="nav-analyze" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>Analyze</button>
+    <button type="button" id="nav-mistakes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6"/></svg>My Mistakes</button>
+    <button type="button" id="nav-coach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4.5 4v-4H4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg>Coach</button>
+  </nav>
 </header>
 
 <main>
-  <section id="load" class="card" aria-labelledby="load-h">
-    <h2 id="load-h"><span class="step">1</span> Load games</h2>
+  <div id="view-analyze">
+  <section id="load" class="card hero" aria-labelledby="load-h">
+    <div class="hero-main">
+    <h2 id="load-h">Find the moves that cost you the game</h2>
+    <p class="lead">Type your Chess.com username. Every move gets graded and explained in plain English.</p>
     <div class="tabs" role="tablist" aria-label="Game source">
       <button role="tab" id="tab-chesscom" aria-controls="form-chesscom" aria-selected="true" class="tab active" type="button">Chess.com username</button>
-      <button role="tab" id="tab-pgn" aria-controls="form-pgn" aria-selected="false" class="tab" type="button">Paste PGN</button>
+      <button role="tab" id="tab-pgn" aria-controls="form-pgn" aria-selected="false" class="tab" type="button">Paste a game (PGN)</button>
     </div>
 
     <form id="form-chesscom" class="form" role="tabpanel" aria-labelledby="tab-chesscom" novalidate>
       <label>Username
         <input id="username" name="username" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. magnuscarlsen" required>
       </label>
-      <label>Month
+      <label>Games
+        <select id="when">
+          <option value="latest">My latest games</option>
+          <option value="month">From a month…</option>
+        </select>
+      </label>
+      <label data-month hidden>Month
         <input id="month" name="month" type="month" required>
       </label>
-      <label>Also include
+      <label data-month hidden>Also include
         <select id="extra-months">
           <option value="0">only this month</option>
           <option value="1">+ previous month</option>
           <option value="2">+ previous 2 months</option>
         </select>
       </label>
-      <button class="btn primary" type="submit" id="fetch-btn">Fetch games</button>
+      <button class="btn primary" type="submit" id="fetch-btn">Get my games</button>
     </form>
 
     <form id="form-pgn" class="form pgn" role="tabpanel" aria-labelledby="tab-pgn" hidden novalidate>
@@ -63,39 +124,59 @@
 
     <p id="load-status" class="status" role="status" aria-live="polite"></p>
     <p id="load-error" class="error" role="alert" hidden></p>
+    <details class="more-options quick-setup">
+      <summary>Analyze with one click from Chess.com</summary>
+      <ol>
+        <li>Show your bookmarks bar: press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>.</li>
+        <li>Drag this button onto it: <a id="bookmark" class="btn small primary" href="#">Analyze in MoveCoach</a></li>
+        <li>After a game on Chess.com, click it there. The analysis opens in a new tab.</li>
+      </ol>
+      <p id="bookmark-note" class="muted small" role="status"></p>
+    </details>
+    </div>
+    <div class="hero-art" aria-hidden="true"><svg id="hero-board" class="board"></svg></div>
   </section>
 
   <section id="games" class="card" aria-labelledby="games-h" hidden>
-    <h2 id="games-h"><span class="step">2</span> Choose games and analyze</h2>
+    <h2 id="games-h">Your games</h2>
     <div class="toolbar">
-      <label>Depth
-        <select id="preset"></select>
-      </label>
-      <button class="btn primary" id="analyze" type="button">Analyze selected</button>
-      <button class="btn danger" id="cancel" type="button" hidden>Cancel</button>
-      <span class="spacer"></span>
       <div class="count-pick" role="group" aria-label="Select the most recent games">
-        <span>Recent games:</span>
+        <span>Newest:</span>
         <button type="button" data-count="1">1</button>
         <button type="button" data-count="5">5</button>
         <button type="button" data-count="10">10</button>
         <button type="button" data-count="25">25</button>
         <button type="button" data-count="all">All</button>
       </div>
-      <button class="btn ghost small" id="select-none" type="button">Select none</button>
-      <button class="btn ghost small" id="clear-cache" type="button" title="Delete the analysis results saved in this browser">Clear saved results</button>
+      <button class="btn primary" id="analyze" type="button">Analyze selected</button>
+      <span class="spacer"></span>
+      <div class="type-pick" role="group" aria-label="Game types to include"></div>
     </div>
-    <p class="muted small" id="preset-help"></p>
+    <details class="more-options">
+      <summary>More options</summary>
+      <div class="row">
+        <label>Depth
+          <select id="preset"></select>
+        </label>
+        <label class="check"><input type="checkbox" id="auto-run" checked> Analyze my newest games automatically</label>
+        <button class="btn ghost small" id="select-none" type="button">Select none</button>
+        <button class="btn ghost small" id="clear-cache" type="button" title="Delete the analysis results saved in this browser">Clear saved results</button>
+      </div>
+      <p class="muted small" id="preset-help"></p>
+    </details>
     <div id="progress-wrap" hidden>
       <progress id="progress" max="100" value="0" aria-label="Analysis progress"></progress>
-      <p id="progress-text" class="status" role="status" aria-live="polite"></p>
+      <div class="row">
+        <p id="progress-text" class="status" role="status" aria-live="polite"></p>
+        <button class="btn danger small" id="cancel" type="button" hidden>Cancel</button>
+      </div>
     </div>
     <p id="games-warning" class="warning" hidden></p>
     <ul id="game-list" class="game-list"></ul>
   </section>
 
   <section id="review" class="card" aria-labelledby="review-h" hidden>
-    <h2 id="review-h"><span class="step">3</span> Move analysis</h2>
+    <div class="review-title"><h2 id="review-h">Move analysis</h2><span id="review-state" class="muted small" role="status"></span><button type="button" class="btn small" id="review-voice" aria-pressed="false" title="The coach explains each mistake out loud">Read aloud: off</button></div>
     <nav id="game-switch" class="game-switch" aria-label="Switch between analyzed games" hidden></nav>
     <div class="review-grid">
       <div class="board-col">
@@ -108,32 +189,192 @@
           <button class="btn" id="nav-prev" type="button" aria-label="Previous move">◀</button>
           <button class="btn" id="nav-next" type="button" aria-label="Next move">▶</button>
           <button class="btn" id="nav-last" type="button" aria-label="Last position">⏭</button>
-          <button class="btn ghost" id="flip" type="button" aria-label="Flip board">⇅ Flip</button>
-          <button class="btn ghost" id="share" type="button" title="Copy a link to this game and move. The game is stored in the link itself; nothing is uploaded.">Copy link</button>
+          <button class="btn" id="nav-mistake" type="button">Next mistake ›</button>
+          <button class="btn ghost" id="flip" type="button" aria-label="Flip board">⇅<span class="wide-only"> Flip</span></button>
+          <button class="btn ghost" id="share" type="button" title="Copy a link to this game and move. The game is stored in the link itself; nothing is uploaded.">Share</button>
         </div>
         <p id="share-status" class="muted small" role="status" aria-live="polite"></p>
         <input id="share-link" class="share-link" type="text" readonly hidden aria-label="Link to this game">
 
-        <label class="check"><input type="checkbox" id="show-best" checked> Show the engine's best move as an arrow</label>
-        <p class="muted small">Tip: use the ← → arrow keys (Home / End too) to step through the game.</p>
+        <label class="check"><input type="checkbox" id="show-best" checked> Show the best next move as an arrow</label>
+        <p class="muted small keys-tip">Tip: use the ← → arrow keys (Home / End too) to step through the game.</p>
         <svg id="graph" class="graph" viewBox="0 0 600 70" preserveAspectRatio="none" role="img" aria-label="Evaluation graph. Click to jump to a move."></svg>
       </div>
       <div class="side-col">
         <div class="review-head">
           <div id="players" class="players"></div>
-          <table id="counts" class="counts"></table>
-          <div id="summary" class="summary"></div>
         </div>
         <div id="explain" class="explain" aria-live="polite"></div>
         <ol id="movelist" class="movelist" aria-label="Move list"></ol>
-        <p class="legend small muted" id="legend"></p>
       </div>
+    </div>
+    <div class="review-foot">
+      <table id="counts" class="counts"></table>
+      <details class="more-options">
+        <summary>How are moves graded?</summary>
+        <div id="summary" class="summary"></div>
+        <p class="legend small muted" id="legend"></p>
+      </details>
     </div>
   </section>
 
   <section id="report" class="card" aria-labelledby="report-h" hidden>
-    <h2 id="report-h"><span class="step">4</span> Pattern report</h2>
+    <h2 id="report-h">Pattern report</h2>
     <div id="report-body"></div>
+  </section>
+  </div>
+
+  <div id="view-mistakes" hidden>
+    <section class="card" aria-labelledby="scan-h">
+      <h2 id="scan-h">Scan your whole history</h2>
+      <p class="muted">A fast pass over every game, then a deeper check of each suspected mistake. Runs on your device; games already scanned are skipped.</p>
+      <form id="scan-form" class="form" novalidate>
+        <label>Games from
+          <select id="scan-source">
+            <option value="chesscom">Chess.com username</option>
+            <option value="loaded">Games loaded on Analyze</option>
+          </select>
+        </label>
+        <label>Your username or name
+          <input id="scan-user" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </label>
+        <label>How many
+          <select id="scan-limit">
+            <option value="50">Newest 50</option>
+            <option value="200" selected>Newest 200</option>
+            <option value="1000">Newest 1000</option>
+            <option value="all">Every game</option>
+          </select>
+        </label>
+        <button class="btn primary" type="submit" id="scan-go">Scan my games</button>
+        <button class="btn danger" type="button" id="scan-stop" hidden>Stop</button>
+      </form>
+      <div class="type-pick" role="group" aria-label="Game types to include"></div>
+      <progress id="scan-progress" aria-label="Scan progress" hidden></progress>
+      <p id="scan-status" class="status" role="status" aria-live="polite"></p>
+    </section>
+    <section class="card" aria-labelledby="mistakes-h">
+      <h2 id="mistakes-h">My mistakes</h2>
+      <div id="mistake-body"></div>
+      <div class="row">
+        <button class="btn small" type="button" id="backup-save">Back up my progress</button>
+        <button class="btn small" type="button" id="backup-load">Restore a backup</button>
+        <button class="btn ghost small" type="button" id="scan-reset">Delete my training data</button>
+        <input id="backup-file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </section>
+  </div>
+
+  <div id="view-coach" hidden>
+    <section class="card" aria-labelledby="coach-h">
+      <div class="coach-head">
+        <span class="logo-tile" id="coach-face" aria-hidden="true"><img src="assets/pieces/wK.svg" alt=""></span>
+        <div>
+      <h2 id="coach-h">Your coach</h2>
+      <p class="muted small">Ask about your games in your own words. This is a built-in chess bot, not a general AI, and what you type stays on your device.</p>
+        </div>
+        <div class="voice-pick">
+          <select id="coach-speaker" aria-label="Coach's voice"></select>
+          <button type="button" class="btn small" id="coach-hear">Hear it</button>
+          <button type="button" class="btn small" id="coach-voice">Voice: on</button>
+          <p id="coach-voice-note" class="muted small" role="status"></p>
+        </div>
+      </div>
+      <div class="coach-grid">
+      <div>
+      <div id="coach-chat" class="chat" aria-live="polite"></div>
+      <div id="coach-ask" class="row"></div>
+      <form id="coach-form" class="chat-form" autocomplete="off">
+        <input id="coach-input" type="text" maxlength="300" aria-label="Message the coach" placeholder="Ask your coach, e.g. why do I keep losing?">
+        <button class="btn primary" type="submit">Send</button>
+      </form>
+      </div>
+      <div>
+      <div id="coach-tiles" class="tiles"></div>
+      <div class="row coach-actions">
+        <button class="btn primary" type="button" id="coach-play">Play your coach</button>
+        <button class="btn" type="button" id="coach-start">Today's training</button>
+        <button class="btn" type="button" id="coach-spar">Play out my mistakes</button>
+        <button class="btn" type="button" id="coach-scan">Scan my games first</button>
+      </div>
+      <div id="coach-trend"></div>
+      <div id="coach-plan"></div>
+      </div>
+      </div>
+    </section>
+  </div>
+
+  <section id="drill" class="card" aria-label="Practice" hidden>
+    <div class="drill-grid">
+      <svg id="drill-board" class="board" aria-label="Practice board"></svg>
+      <div id="drill-info" class="drill-info"></div>
+    </div>
+  </section>
+
+  <section id="cg" class="card" aria-label="Play your coach" hidden>
+    <div class="drill-grid">
+      <svg id="cg-board" class="board" aria-label="Board: you against the coach"></svg>
+      <div class="drill-info cg-info">
+        <div class="cg-head">
+          <span class="logo-tile" id="cg-face" aria-hidden="true"><img src="assets/pieces/wK.svg" alt=""></span>
+          <div><h3 id="cg-status"></h3><p id="cg-sub" class="muted small"></p></div>
+          <button type="button" class="btn small" id="cg-voice">Voice: on</button>
+        </div>
+        <div id="cg-chat" class="chat" aria-live="polite"></div>
+        <div id="cg-setup">
+          <div class="cg-fields">
+            <label>You play <select id="cg-color"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></label>
+            <label>Coach level <select id="cg-level"></select></label>
+            <label>Comments <select id="cg-help"><option value="all">Talk me through it</option><option value="mistakes">Only on mistakes</option><option value="after">After the game</option></select></label>
+            <label>Voice <select id="cg-speaker"></select></label>
+          </div>
+          <p id="cg-voice-note" class="muted small"></p>
+          <div class="row">
+            <button type="button" class="btn primary" id="cg-start">Start game</button>
+            <button type="button" class="btn" id="cg-continue">Continue last game</button>
+          </div>
+        </div>
+        <div id="cg-tools" class="cg-tools">
+          <button type="button" class="btn small" id="cg-hint">Hint</button>
+          <button type="button" class="btn small" id="cg-threat">Your threat?</button>
+          <button type="button" class="btn small" id="cg-score">How am I doing?</button>
+          <button type="button" class="btn small" id="cg-back">Take back</button>
+        </div>
+        <form id="cg-form" class="chat-form" autocomplete="off">
+          <input id="cg-input" type="text" maxlength="300" aria-label="Talk to your coach" placeholder="Ask me, e.g. what if I play Nf3?">
+          <button class="btn" type="submit">Send</button>
+        </form>
+        <div class="spar-foot">
+          <button type="button" class="btn small" id="cg-resign">Resign</button>
+          <button type="button" class="btn small" id="cg-quit">Leave (game is saved)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="spar" class="card" aria-label="Play the engine" hidden>
+    <div class="drill-grid">
+      <svg id="spar-board" class="board" aria-label="Board: you against the engine"></svg>
+      <div class="drill-info spar-info">
+        <p id="spar-count" class="muted small"></p>
+        <h3 id="spar-title"></h3>
+        <p id="spar-goal"></p>
+        <p id="spar-msg" class="feedback" role="status"></p>
+        <span class="bar" role="presentation"><span id="spar-bar"></span></span>
+        <p class="spar-line muted small"><span id="spar-wc"></span><span id="spar-turns"></span></p>
+        <button type="button" class="btn primary" id="spar-main">Your move</button>
+        <div class="spar-buttons">
+          <button type="button" class="btn small" id="spar-hint">Hint</button>
+          <button type="button" class="btn small" id="spar-back">Take back</button>
+          <button type="button" class="btn small" id="spar-more">Keep playing</button>
+          <button type="button" class="btn small" id="spar-restart">Start over</button>
+        </div>
+        <div class="spar-foot">
+          <label>Engine <select id="spar-level"></select></label>
+          <button type="button" class="btn small" id="spar-quit">Quit</button>
+        </div>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -145,10 +386,13 @@
     <li>WebAssembly build: <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a> by Nathan Rugg and contributors, GPL-3.0 (lite, single-threaded build, version 19).</li>
     <li><a href="https://github.com/jhlywa/chess.js">chess.js</a> © Jeff Hlywa, BSD-2-Clause.</li>
     <li>Piece artwork: “Cburnett” set by <a href="https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces">Colin M.L. Burnett</a>, licensed <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a> / GPL (redistributed via the Lichess project).</li>
+    <li>Coach's voice: <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro</a> by hexgrad, Apache-2.0 (<a href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX">ONNX version</a>). Simple voices: <a href="https://huggingface.co/rhasspy/piper-voices">Piper voices</a> Kristin and John (public domain recordings from LibriVox) and Cori (<a href="https://www.openslr.org/109/">Hi-Fi TTS dataset</a>, NVIDIA, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). It runs on <a href="https://github.com/microsoft/onnxruntime">ONNX Runtime</a> © Microsoft, MIT, and <a href="https://github.com/xenova/phonemizer.js">phonemizer.js</a>, Apache-2.0, which contains <a href="https://github.com/espeak-ng/espeak-ng">eSpeak NG</a>, GPL-3.0-or-later.</li>
+    <li>Sound effects: made for MoveCoach, GPL-3.0.</li>
   </ul>
-  <p class="muted">Analysis runs entirely on your device. Only your own analysis results are cached in your browser's local storage; nothing is uploaded.</p>
+  <p class="muted">Analysis runs entirely on your device. Only your username, analysis results and training progress are saved in your browser's local storage; nothing is uploaded. The coach also speaks on your device; its voice is downloaded once from Hugging Face.</p>
 </footer>
 
 <script type="module" src="js/app.js"></script>
+<script type="module" src="js/train-ui.js"></script>
 </body>
 </html>

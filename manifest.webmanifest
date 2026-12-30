@@ -1,0 +1,20 @@
+{
+  "name": "MoveCoach",
+  "short_name": "MoveCoach",
+  "description": "Find the moves that cost you the game. Free chess analysis with a talking coach.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#302e2b",
+  "theme_color": "#262421",
+  "icons": [
+    { "src": "assets/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icons/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Coach", "url": "./#coach" },
+    { "name": "My Mistakes", "url": "./#mistakes" }
+  ]
+}

@@ -62,13 +62,14 @@ export function moveAccuracy(loss, cfg = CONFIG) {
   return Math.max(0, Math.min(100, v));
 }
 
-/** Game accuracy of a list of move records ({accuracy}). Returns null for an empty list. */
-export function sideAccuracy(moves) {
+/** Game accuracy of a list of move records ({accuracy}), calibrated to Chess.com's. Null for an empty list. */
+export function sideAccuracy(moves, cfg = CONFIG) {
   if (!moves.length) return null;
   const mean = moves.reduce((s, m) => s + m.accuracy, 0) / moves.length;
-  // the harmonic mean punishes individual bad moves; blending the two is stricter than a plain average
-  const harmonic = moves.length / moves.reduce((s, m) => s + 1 / Math.max(1, m.accuracy), 0);
-  return (mean + harmonic) / 2;
+  const { scale, offset, knee } = cfg.sideAccuracy;
+  const kneeMean = (knee - offset) / scale;
+  const v = mean >= kneeMean ? scale * mean + offset : (knee * mean) / kneeMean;
+  return Math.max(0, Math.min(100, v));
 }
 
 /** True if category `a` is at least as bad as `b`. */

@@ -19,6 +19,13 @@ export function terminalScore(fen) {
   return { cp: 0 };
 }
 
+/** Has the last position occurred three times? (Move counters in the FEN do not matter.) */
+export function endsInRepetition(fens) {
+  const key = (fen) => fen.split(' ').slice(0, 4).join(' ');
+  const last = key(fens[fens.length - 1]);
+  return fens.filter((f) => key(f) === last).length >= 3;
+}
+
 /** Is the player who just moved short on time? */
 export function isLowTime(clock, game, cfg = CONFIG) {
   if (clock == null) return false;
@@ -27,16 +34,12 @@ export function isLowTime(clock, game, cfg = CONFIG) {
   return clock <= Math.max(tp.absoluteSeconds, tp.fractionOfBase * base);
 }
 
-/**
- * Turn raw per-position engine results into classified, explained move records.
- * `positions[i]` = { score (white POV), best, pv, depth } for the position BEFORE move i (and the last one = final position).
- * Separated from the engine loop so it can be unit-tested with fake engine data.
- */
-export function buildResult(game, positions, meta = {}, cfg = CONFIG) {
+/** Loss and category of every move, from the raw per-position results. */
+export function judgeMoves(game, positions, cfg = CONFIG) {
   // book moves only count while the game is still following known opening lines
   let inBook = true;
   let prevCat = null;
-  const moves = game.moves.map((mv, i) => {
+  return game.moves.map((mv, i) => {
     const before = positions[i];
     const after = positions[i + 1];
     const color = mv.color;
@@ -52,6 +55,22 @@ export function buildResult(game, positions, meta = {}, cfg = CONFIG) {
     else if (mv.uci === before.best && isGreat(judged, cfg)) cat = 'great';
     else if (isMiss({ ...judged, prevCat }, cfg)) cat = 'miss';
     prevCat = cat;
+    return { move: mv, loss, cat };
+  });
+}
+
+/**
+ * Turn raw per-position engine results into classified, explained move records.
+ * `positions[i]` = { score (white POV), best, pv, depth } for the position BEFORE move i (and the last one = final position).
+ * Separated from the engine loop so it can be unit-tested with fake engine data.
+ */
+export function buildResult(game, positions, meta = {}, cfg = CONFIG) {
+  const verdicts = judgeMoves(game, positions, cfg);
+  const moves = game.moves.map((mv, i) => {
+    const before = positions[i];
+    const after = positions[i + 1];
+    const color = mv.color;
+    const { loss, cat } = verdicts[i];
     const explanation = explainMove(
       {
         move: mv, cat, evalBefore: before.score, evalAfter: after.score,
@@ -73,7 +92,7 @@ export function buildResult(game, positions, meta = {}, cfg = CONFIG) {
       bestSan: before.best ? uciToSan(mv.fenBefore, before.best) : null,
       loss,
       cat,
-      accuracy: moveAccuracy(loss, cfg),
+      accuracy: cat === 'book' ? 100 : moveAccuracy(loss, cfg),
       explanation,
     };
   });
@@ -99,8 +118,9 @@ export function buildResult(game, positions, meta = {}, cfg = CONFIG) {
 /**
  * Analyze one game with the engine. Rejects with CancelledError if engine.cancel() is called.
  * onProgress({done, total}) is called after every position.
+ * onPreview(result), if given, receives a shallow first result (meta.quick) long before the real one is ready.
  */
-export async function analyzeGame(game, engine, { presetKey, onProgress = () => {}, cfg = CONFIG } = {}) {
+export async function analyzeGame(game, engine, { presetKey, onProgress = () => {}, onPreview = null, cfg = CONFIG } = {}) {
   if (!game.valid) throw new Error(game.error || 'Game is not valid');
   const preset = cfg.depthPresets[presetKey];
   if (!preset) throw new Error(`Unknown depth preset: ${presetKey}`);
@@ -119,9 +139,8 @@ export async function analyzeGame(game, engine, { presetKey, onProgress = () => 
   let done = 0;
   let minDepth = Infinity;
   let failed = false;
-  let next = 0;
 
-  const searchOne = async (fen) => {
+  const searchOne = async (fen, preset, earlier = null) => {
     const i = firstIndex.get(fen);
     const turn = fen.split(' ')[1];
     const term = terminalScore(fen);
@@ -131,8 +150,9 @@ export async function analyzeGame(game, engine, { presetKey, onProgress = () => 
     minDepth = Math.min(minDepth, r.depth);
     // A second search (two best lines) only where the played move could be a "Great Move".
     const mv = game.moves[i];
-    if (mv && mv.uci === entry.best && !isBookPosition(mv.fenAfter)
+    if (!preset.single && mv && mv.uci === entry.best && !isBookPosition(mv.fenAfter)
       && isGreatCandidate({ move: mv, prevMove: game.moves[i - 1], evalBefore: entry.score }, cfg)) {
+      if (earlier?.best === entry.best && earlier.gap != null) return { ...entry, gap: earlier.gap }; // already known
       const r2 = await engine.analyze(fen, { ...preset, multipv: 2 });
       entry.gap = r2.second && r2.pv[0] === mv.uci
         ? winChance(engineScoreToWhite(r2.score, turn), mv.color, cfg)
@@ -143,24 +163,64 @@ export async function analyzeGame(game, engine, { presetKey, onProgress = () => 
   };
 
   // `engine.size` parallel lanes (1 for a plain Engine); a failure stops the other lanes from starting new work.
-  const lane = async () => {
-    while (!failed && next < unique.length) {
-      const fen = unique[next++];
-      entries.set(fen, await searchOne(fen));
-      done += occurrences.get(fen);
-      onProgress({ done, total });
+  const searchAll = async (list, depthPreset, after, into = entries) => {
+    let next = 0;
+    const lane = async () => {
+      while (!failed && next < list.length) {
+        const fen = list[next++];
+        into.set(fen, await searchOne(fen, depthPreset, into.get(fen)));
+        after(fen);
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: Math.min(Math.max(1, engine.size ?? 1), list.length) }, lane));
+    } catch (e) {
+      failed = true;
+      throw e;
     }
   };
-  try {
-    await Promise.all(Array.from({ length: Math.min(Math.max(1, engine.size ?? 1), unique.length) }, lane));
-  } catch (e) {
-    failed = true;
-    throw e;
+  const quick = cfg.quickLook;
+  if (onPreview && quick && preset.depth > quick.depth) {
+    const first = new Map();
+    onProgress({ done, total, quick: true });
+    await searchAll(unique, quick, () => {}, first);
+    onPreview(buildResult(game, fens.map((fen) => first.get(fen)), {
+      preset: presetKey, targetDepth: quick.depth, minDepthReached: Number.isFinite(minDepth) ? minDepth : 0, quick: true,
+    }, cfg));
+    minDepth = Infinity;
+  }
+  await searchAll(unique, preset, (fen) => {
+    done += occurrences.get(fen);
+    onProgress({ done, total });
+  });
+
+  // Second pass: look again, deeper, at both sides of every move that seems to be an error or special.
+  // Changing one position also changes the verdict on its neighbour, so repeat until nothing new turns up.
+  const verified = new Set();
+  for (let round = 0; preset.verify && round < cfg.verify.maxRounds; round++) {
+    const again = new Set();
+    for (const m of judgeMoves(game, fens.map((fen) => entries.get(fen)), cfg)) {
+      const unsure = m.loss >= cfg.verify.minLoss && m.loss <= cfg.verify.maxLoss;
+      if (m.cat === 'book' || !(unsure || m.cat === 'brilliant')) continue;
+      for (const fen of [m.move.fenBefore, m.move.fenAfter]) if (!verified.has(fen) && !entries.get(fen).terminal) again.add(fen);
+    }
+    if (!again.size) break;
+    let checked = 0;
+    onProgress({ done, total, checked, checking: again.size });
+    await searchAll([...again], preset.verify, (fen) => {
+      verified.add(fen);
+      onProgress({ done, total, checked: ++checked, checking: again.size });
+    });
   }
   const positions = fens.map((fen) => entries.get(fen));
+  if (game.result === '1/2-1/2' && endsInRepetition(fens)) {
+    positions[positions.length - 1] = { score: { cp: 0 }, best: null, pv: [], depth: 0, terminal: true };
+  }
   return buildResult(game, positions, {
     preset: presetKey,
     targetDepth: preset.depth,
+    verifyDepth: preset.verify?.depth ?? null,
+    verified: verified.size,
     minDepthReached: Number.isFinite(minDepth) ? minDepth : 0,
     engine: `Stockfish 19 lite (WASM, ${Math.max(1, engine.size ?? 1)} engine${(engine.size ?? 1) > 1 ? 's' : ''} in parallel)`,
     analyzedAt: Date.now(),

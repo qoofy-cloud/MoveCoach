@@ -23,7 +23,7 @@ export function exchangeGain(chess, square, cfg = CONFIG) {
   return gain;
 }
 
-function loadWithTurn(fen, turn) {
+export function loadWithTurn(fen, turn) {
   const parts = fen.split(' ');
   parts[1] = turn;
   parts[3] = '-';
